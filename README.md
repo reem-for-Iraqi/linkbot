@@ -100,7 +100,7 @@ printf "hatchling>=1.27\neditables>=0.5\n" | uv pip compile - --universal --pyth
 
 The pre-commit hooks use the tools installed in your virtual environment, so activate it before committing; that keeps their versions in line with the lock files.
 
-CI runs the checks and tests on Python 3.11 through 3.14, verifies that the lock files match `pyproject.toml`, audits every dependency for known vulnerabilities, and builds the Docker image. Dependabot proposes updates for the GitHub Actions and the base image every week.
+CI runs the checks and tests on Python 3.11 through 3.15, verifies that the lock files match `pyproject.toml`, audits every dependency for known vulnerabilities, and builds the Docker image. Dependabot proposes updates for the GitHub Actions and the base image every week.
 
 ## Layout
 
