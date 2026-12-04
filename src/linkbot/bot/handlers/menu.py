@@ -1,11 +1,11 @@
 import time
 
-from telegram import Update
+from telegram import Message, Update
 from telegram.ext import ContextTypes
 
 from linkbot.bot import callbacks, keyboards, texts
 from linkbot.bot.deps import get_deps
-from linkbot.bot.panel import answer
+from linkbot.bot.panel import answer, discard
 from linkbot.bot.updates import query_from
 
 FORGET_CONFIRM_TTL = 600
@@ -81,3 +81,10 @@ async def on_forget(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 async def on_stale_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query, _ = query_from(update)
     await answer(query)
+
+
+async def on_close(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query, _ = query_from(update)
+    await answer(query)
+    message = query.message
+    await discard(message if isinstance(message, Message) else None)

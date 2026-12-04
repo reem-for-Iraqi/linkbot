@@ -49,6 +49,16 @@ The quoted texts below are what the bot shows, in Arabic, with a translation in 
 - [ ] `/disable` with a full link: "تم تعطيل الرابط" (link disabled).
 - [ ] Type a command that does not exist: "لا أعرف هذا الأمر" (I don't know this command).
 
+## Open notices
+
+- [ ] Open a permanent link from the second account: you get "تم فتح الرابط من قِبل" (the link was opened by) with the second account's name, the content type and the link's date.
+- [ ] Open it again: a second notice arrives.
+- [ ] "فتح المحادثة" (open chat) opens the second account's chat.
+- [ ] "إغلاق" (close) deletes the notice.
+- [ ] Open a one-time link from the second account: the notice also says "تم تعطيل الرابط وحذف المحتوى بنجاح" (link disabled and content deleted).
+- [ ] Open your own link, and preview from "روابطي": no notice.
+- [ ] If you can, open a link from an account whose privacy settings hide it and that has no username: the notice arrives without "فتح المحادثة" and says the account does not allow opening a chat.
+
 ## Restart
 
 - [ ] Open a link from the second account and stop the bot right away, before five seconds pass.

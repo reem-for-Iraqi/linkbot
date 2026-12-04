@@ -6,6 +6,7 @@ HOME = "home"
 HELP = "help"
 DEVELOPER = "dev"
 CREATE = "create"
+CLOSE = "close"
 
 CREATE_MODE_PATTERN = r"^create:(permanent|once)$"
 FORGET_PATTERN = r"^forget:\d+$"

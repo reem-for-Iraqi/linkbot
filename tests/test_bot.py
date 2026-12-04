@@ -12,7 +12,7 @@ from linkbot.app import build_application
 from linkbot.bot import callbacks, texts
 from linkbot.bot.deps import Deps, get_deps
 from linkbot.config import Settings
-from linkbot.models import LinkMode
+from linkbot.models import ContentType, LinkMode
 from tests.fakes import FakeTelegram, Updates
 
 OWNER, FRIEND, STRANGER = 1, 2, 3
@@ -114,11 +114,9 @@ async def test_permanent_link_end_to_end(bot):
     await bot.command(FRIEND, f"/start {token}")
     await bot.command(STRANGER, f"/start {token}")
 
-    delivered = bot.telegram.calls_to("sendMessage")
-    assert [(int(m["chat_id"]), m["text"]) for m in delivered] == [
-        (FRIEND, "the secret"),
-        (STRANGER, "the secret"),
-    ]
+    assert bot.telegram.texts_to(FRIEND) == ["the secret"]
+    assert bot.telegram.texts_to(STRANGER) == ["the secret"]
+    assert len(bot.telegram.texts_to(OWNER)) == 2
     assert len(await bot.pending_deletions()) == 2
 
 
@@ -131,7 +129,8 @@ async def test_one_time_link_end_to_end(bot):
     await bot.command(STRANGER, f"/start {token}")
 
     assert [int(p["chat_id"]) for p in bot.telegram.calls_to("sendPhoto")] == [FRIEND]
-    assert bot.telegram.sent_texts() == [texts.ALREADY_USED]
+    assert bot.telegram.texts_to(STRANGER) == [texts.ALREADY_USED]
+    assert len(bot.telegram.texts_to(OWNER)) == 1
 
 
 async def test_owner_burns_own_one_time_link(bot):
@@ -215,7 +214,7 @@ async def test_opening_too_fast_is_throttled(make_bot):
     await harness.command(FRIEND, f"/start {token}")
     await harness.command(FRIEND, f"/start {token}")
 
-    assert harness.telegram.sent_texts() == ["x", texts.SLOW_DOWN]
+    assert harness.telegram.texts_to(FRIEND) == ["x", texts.SLOW_DOWN]
 
 
 async def test_links_list_detail_preview_and_disable(bot):
@@ -531,7 +530,7 @@ async def test_flood_control_keeps_a_one_time_link_valid(bot):
 
     bot.telegram.clear()
     await bot.command(FRIEND, f"/start {token}")
-    assert bot.telegram.sent_texts() == ["still here"]
+    assert bot.telegram.texts_to(FRIEND) == ["still here"]
 
 
 async def test_network_failure_on_a_one_time_link(bot, caplog):
@@ -559,7 +558,7 @@ async def test_late_deletion_jobs_still_run_on_the_real_job_queue(make_bot):
     await harness.app.job_queue.start()
     harness.telegram.clear()
     await harness.command(FRIEND, f"/start {token}")
-    [copy_id] = harness.telegram.sent_ids
+    [copy_id] = harness.telegram.ids_sent_to(FRIEND)
 
     time.sleep(2.5)
     await asyncio.sleep(0.5)
@@ -654,3 +653,142 @@ async def test_heartbeat_is_written(make_bot, tmp_path):
 
 async def test_no_heartbeat_without_a_health_file(bot):
     assert not [j for j in bot.app.job_queue.jobs() if j.name == "heartbeat"]
+
+
+def buttons(params: dict[str, Any]) -> list[dict[str, Any]]:
+    return [button for row in params["reply_markup"]["inline_keyboard"] for button in row]
+
+
+async def test_owner_is_told_who_opened_a_permanent_link(bot):
+    token = await bot.create(OWNER, LinkMode.PERMANENT, **bot.updates.photo(OWNER)["message"])
+    bot.telegram.clear()
+
+    await bot.command(FRIEND, f"/start {token}")
+
+    [notice] = [p for p in bot.telegram.calls_to("sendMessage") if int(p["chat_id"]) == OWNER]
+    assert notice["text"].startswith(f"تم فتح الرابط من قِبل user{FRIEND}")
+    assert texts.type_label(ContentType.PHOTO) in notice["text"]
+    assert texts.ONCE_CLOSED not in notice["text"]
+    assert "parse_mode" not in notice
+    assert buttons(notice) == [
+        {"text": texts.BUTTON_OPEN_CHAT, "url": f"tg://user?id={FRIEND}"},
+        {"text": texts.BUTTON_CLOSE, "callback_data": callbacks.CLOSE},
+    ]
+
+
+async def test_owner_is_told_every_time(bot):
+    token = await bot.create(OWNER, LinkMode.PERMANENT, text="x")
+    bot.telegram.clear()
+    for _ in range(3):
+        await bot.command(FRIEND, f"/start {token}")
+    assert len(bot.telegram.texts_to(OWNER)) == 3
+
+
+async def test_one_time_notice_says_the_link_is_gone(bot):
+    token = await bot.create(OWNER, LinkMode.ONCE, text="x")
+    bot.telegram.clear()
+
+    await bot.command(FRIEND, f"/start {token}")
+
+    [notice] = bot.telegram.texts_to(OWNER)
+    assert notice.endswith(texts.ONCE_CLOSED)
+
+
+async def test_no_notice_for_failed_or_refused_opens(bot):
+    token = await bot.create(OWNER, LinkMode.ONCE, text="x")
+    await bot.command(FRIEND, f"/start {token}")
+    bot.telegram.clear()
+
+    await bot.command(STRANGER, f"/start {token}")
+    await bot.command(STRANGER, "/start doesNotExist123")
+
+    assert bot.telegram.texts_to(OWNER) == []
+
+
+async def test_owner_opening_or_previewing_is_not_announced(bot):
+    token = await bot.create(OWNER, LinkMode.PERMANENT, text="x")
+    bot.telegram.clear()
+
+    await bot.command(OWNER, f"/start {token}")
+    await bot.press(OWNER, callbacks.preview(0, 0, token))
+
+    assert not any(t.startswith("تم فتح الرابط") for t in bot.telegram.texts_to(OWNER))
+
+
+async def test_private_account_falls_back_to_username(bot):
+    token = await bot.create(OWNER, LinkMode.PERMANENT, **bot.updates.photo(OWNER)["message"])
+    bot.telegram.clear()
+    bot.telegram.fail_next("sendMessage", 400, "Bad Request: BUTTON_USER_PRIVACY_RESTRICTED")
+
+    await bot.feed(bot.updates.command(FRIEND, f"/start {token}", username="friend_handle"))
+
+    notices = [p for p in bot.telegram.calls_to("sendMessage") if int(p["chat_id"]) == OWNER]
+    assert [buttons(n)[0].get("url") for n in notices] == [
+        f"tg://user?id={FRIEND}",
+        "https://t.me/friend_handle",
+    ]
+
+
+async def test_private_account_without_username_gets_a_notice_without_the_button(bot):
+    token = await bot.create(OWNER, LinkMode.PERMANENT, **bot.updates.photo(OWNER)["message"])
+    bot.telegram.clear()
+    bot.telegram.fail_next("sendMessage", 400, "Bad Request: BUTTON_USER_PRIVACY_RESTRICTED")
+
+    await bot.command(FRIEND, f"/start {token}")
+
+    last = [p for p in bot.telegram.calls_to("sendMessage") if int(p["chat_id"]) == OWNER][-1]
+    assert last["text"].endswith(texts.NO_CHAT_LINK)
+    assert buttons(last) == [{"text": texts.BUTTON_CLOSE, "callback_data": callbacks.CLOSE}]
+
+
+async def test_owner_who_blocked_the_bot_does_not_break_delivery(bot):
+    token = await bot.create(OWNER, LinkMode.PERMANENT, **bot.updates.photo(OWNER)["message"])
+    bot.telegram.clear()
+    bot.telegram.fail_next("sendMessage", 403, "Forbidden: bot was blocked by the user")
+
+    await bot.command(FRIEND, f"/start {token}")
+
+    assert [int(p["chat_id"]) for p in bot.telegram.calls_to("sendPhoto")] == [FRIEND]
+    assert len(await bot.pending_deletions()) == 1
+
+
+async def test_names_are_sent_as_plain_text(bot):
+    token = await bot.create(OWNER, LinkMode.PERMANENT, **bot.updates.photo(OWNER)["message"])
+    bot.telegram.clear()
+
+    await bot.feed(bot.updates.command(FRIEND, f"/start {token}", first_name="<b>Fake</b>"))
+
+    [notice] = [p for p in bot.telegram.calls_to("sendMessage") if int(p["chat_id"]) == OWNER]
+    assert "<b>Fake</b>" in notice["text"]
+    assert "parse_mode" not in notice
+
+
+async def test_close_removes_the_notice(bot):
+    await bot.feed(bot.updates.callback(OWNER, callbacks.CLOSE, panel_id=321))
+    assert 321 in bot.telegram.deleted_ids()
+    assert len(bot.telegram.calls_to("answerCallbackQuery")) == 1
+
+
+async def test_notices_can_be_turned_off(make_bot):
+    harness = await make_bot(notify_opens=False)
+    token = await harness.create(OWNER, LinkMode.PERMANENT, text="x")
+    harness.telegram.clear()
+
+    await harness.command(FRIEND, f"/start {token}")
+
+    assert harness.telegram.texts_to(OWNER) == []
+
+
+@pytest.mark.parametrize(
+    ("status", "description"),
+    [(400, "Bad Request: chat not found"), (502, "Bad Gateway")],
+)
+async def test_a_failed_notice_is_not_retried_and_does_not_break_delivery(bot, status, description):
+    token = await bot.create(OWNER, LinkMode.PERMANENT, **bot.updates.photo(OWNER)["message"])
+    bot.telegram.clear()
+    bot.telegram.fail_next("sendMessage", status, description)
+
+    await bot.command(FRIEND, f"/start {token}")
+
+    assert len(bot.telegram.texts_to(OWNER)) == 1
+    assert len(await bot.pending_deletions()) == 1

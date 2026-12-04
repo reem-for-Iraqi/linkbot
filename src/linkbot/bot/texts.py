@@ -25,6 +25,8 @@ BUTTON_PREVIOUS = "السابق"
 BUTTON_NEXT = "التالي"
 BUTTON_FORGET = "نعم، احذف كل شيء"
 BUTTON_CANCEL = "إلغاء"
+BUTTON_OPEN_CHAT = "فتح المحادثة"
+BUTTON_CLOSE = "إغلاق"
 
 DEVELOPER_LINKS = (
     ("عبق الحياة", "https://t.me/Rio_Ayham"),
@@ -118,6 +120,8 @@ FORGET_CONFIRM = (
 )
 FORGET_DONE = "تم حذف كل روابطك ومحتواها من البوت."
 FORGET_EXPIRED = "انتهت مهلة التأكيد"
+NO_CHAT_LINK = "لا يسمح هذا الحساب بفتح محادثته."
+ONCE_CLOSED = "تم تعطيل الرابط وحذف المحتوى بنجاح."
 
 _FIELD_NAMES = {"caption": "التعليق"}
 
@@ -247,3 +251,10 @@ def link_detail(number: int, kind: ContentType, mode: LinkMode, created: str, ur
             f"<code>{url}</code>",
         )
     )
+
+
+def link_opened(name: str, kind: ContentType, created: str, single_use: bool) -> str:
+    lines = [f"تم فتح الرابط من قِبل {name}", "", f"{type_label(kind)}، أُنشئ في {created}"]
+    if single_use:
+        lines += ["", ONCE_CLOSED]
+    return "\n".join(lines)

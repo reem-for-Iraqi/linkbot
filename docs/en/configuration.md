@@ -29,6 +29,7 @@ Boolean variables accept `true`, `yes`, `on` or `1`, and `false`, `no`, `off` or
 | `DB_PATH` | `bot.db` | | Database file. Its directory is created if missing, and the file permissions are set to 600 on every start |
 | `DELETE_AFTER` | `5` | 1 to 169200 | Seconds before a delivered copy is deleted. The maximum is 47 hours, because Telegram does not allow deleting after 48 |
 | `PROTECT_CONTENT` | `false` | | Block saving and forwarding inside Telegram |
+| `NOTIFY_OPENS` | `true` | | Tell the owner, with the opener's name, every time someone opens one of their links |
 | `TIMEZONE` | server time | | Time zone used to display dates, for example `Asia/Baghdad` |
 | `DEVELOPER_URL` | `https://t.me/PZWPp` | | Link behind the "تواصل" (contact) button. Set `DEVELOPER_URL=` to an empty value to hide the button |
 | `LOG_LEVEL` | `INFO` | | `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`. With `DEBUG`, python-telegram-bot stays at `INFO`, because its debug logs contain the token and message contents. The scheduler is always kept at `WARNING` |

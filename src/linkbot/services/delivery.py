@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Awaitable, Callable
 from enum import StrEnum
 
 import httpx
@@ -35,6 +36,8 @@ class _Send(StrEnum):
 
 
 NOT_SENT = frozenset({_Send.BLOCKED, _Send.BUSY, _Send.UNREACHABLE})
+
+OnSent = Callable[[Link], Awaitable[None]]
 NEVER_LEFT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 
 
@@ -51,7 +54,14 @@ class DeliveryService:
         self._deletion = deletion
         self._throttle = throttle
 
-    async def open_link(self, bot: Bot, chat_id: int, user_id: int, token: str) -> Delivery:
+    async def open_link(
+        self,
+        bot: Bot,
+        chat_id: int,
+        user_id: int,
+        token: str,
+        on_sent: OnSent | None = None,
+    ) -> Delivery:
         if not self._throttle.allow(user_id):
             return Delivery.THROTTLED
 
@@ -59,8 +69,13 @@ class DeliveryService:
         if link is None:
             return await self._missing(token)
         if link.single_use:
-            return await self._open_once(bot, chat_id, link)
-        return await self._open_permanent(bot, chat_id, link)
+            result = await self._open_once(bot, chat_id, link)
+        else:
+            result = await self._open_permanent(bot, chat_id, link)
+
+        if result is Delivery.SENT and on_sent is not None:
+            await on_sent(link)
+        return result
 
     async def preview(self, bot: Bot, chat_id: int, link: Link) -> bool:
         if not self._throttle.allow(link.owner_id):
