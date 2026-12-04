@@ -1,0 +1,149 @@
+import logging
+from enum import StrEnum
+
+import httpx
+from telegram import Bot
+from telegram.error import BadRequest, Forbidden, NetworkError, RetryAfter, TelegramError
+
+from linkbot.models import Link, UnsupportedContent
+from linkbot.services import tokens
+from linkbot.services.content import ContentSender
+from linkbot.services.deletion import DeletionService
+from linkbot.services.links import LinkService
+from linkbot.services.throttle import Throttle
+
+log = logging.getLogger(__name__)
+
+
+class Delivery(StrEnum):
+    SENT = "sent"
+    UNAVAILABLE = "unavailable"
+    BLOCKED = "blocked"
+    THROTTLED = "throttled"
+    USED = "used"
+    TRY_AGAIN = "try_again"
+    ONCE_FAILED = "once_failed"
+
+
+class _Send(StrEnum):
+    SENT = "sent"
+    BLOCKED = "blocked"
+    BUSY = "busy"
+    UNREACHABLE = "unreachable"
+    BROKEN = "broken"
+    UNCERTAIN = "uncertain"
+
+
+NOT_SENT = frozenset({_Send.BLOCKED, _Send.BUSY, _Send.UNREACHABLE})
+NEVER_LEFT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+
+
+class DeliveryService:
+    def __init__(
+        self,
+        links: LinkService,
+        sender: ContentSender,
+        deletion: DeletionService,
+        throttle: Throttle,
+    ) -> None:
+        self._links = links
+        self._sender = sender
+        self._deletion = deletion
+        self._throttle = throttle
+
+    async def open_link(self, bot: Bot, chat_id: int, user_id: int, token: str) -> Delivery:
+        if not self._throttle.allow(user_id):
+            return Delivery.THROTTLED
+
+        link = await self._links.resolve(token)
+        if link is None:
+            return await self._missing(token)
+        if link.single_use:
+            return await self._open_once(bot, chat_id, link)
+        return await self._open_permanent(bot, chat_id, link)
+
+    async def preview(self, bot: Bot, chat_id: int, link: Link) -> bool:
+        if not self._throttle.allow(link.owner_id):
+            return False
+        result, _ = await self._send(bot, chat_id, link)
+        return result is _Send.SENT
+
+    async def _open_permanent(self, bot: Bot, chat_id: int, link: Link) -> Delivery:
+        result, message_id = await self._send(bot, chat_id, link)
+        if result is _Send.BLOCKED:
+            return Delivery.BLOCKED
+        if result is _Send.BROKEN:
+            return Delivery.UNAVAILABLE
+        if message_id is None:
+            return Delivery.TRY_AGAIN
+
+        if await self._links.resolve(link.token) is None:
+            log.info(
+                "link %s was disabled mid-delivery, removing the copy now",
+                tokens.redact(link.token),
+            )
+            await self._deletion.schedule(chat_id, message_id, delay=0)
+        return Delivery.SENT
+
+    async def _open_once(self, bot: Bot, chat_id: int, link: Link) -> Delivery:
+        claim = await self._links.claim(link.token)
+        if claim is None:
+            return await self._missing(link.token)
+
+        result = _Send.UNCERTAIN
+        try:
+            result, _ = await self._send(bot, chat_id, link)
+        finally:
+            released = await self._links.settle_claim(claim, nothing_sent=result in NOT_SENT)
+
+        label = tokens.redact(link.token)
+        if released:
+            log.info("one-time link %s was not delivered (%s) and stays valid", label, result)
+            return Delivery.BLOCKED if result is _Send.BLOCKED else Delivery.TRY_AGAIN
+        log.info("one-time link %s consumed (%s)", label, result)
+        if result is _Send.SENT:
+            return Delivery.SENT
+        if result in NOT_SENT:
+            return Delivery.UNAVAILABLE
+        return Delivery.ONCE_FAILED
+
+    async def _missing(self, token: str) -> Delivery:
+        if self._links.is_in_flight(token):
+            return Delivery.TRY_AGAIN
+        if await self._links.was_consumed(token):
+            return Delivery.USED
+        return Delivery.UNAVAILABLE
+
+    async def _send(self, bot: Bot, chat_id: int, link: Link) -> tuple[_Send, int | None]:
+        label = tokens.redact(link.token)
+        try:
+            sent = await self._sender.send(bot, chat_id, link.content)
+        except Forbidden:
+            log.info("delivery to %s blocked by the recipient", chat_id)
+            return _Send.BLOCKED, None
+        except RetryAfter as exc:
+            log.warning("delivery of %s refused by flood control: %s", label, exc)
+            return _Send.BUSY, None
+        except UnsupportedContent:
+            log.error("link %s has an unusable content type", label)
+            return _Send.BROKEN, None
+        except BadRequest as exc:
+            log.error("telegram rejected the content of link %s: %s", label, exc)
+            return _Send.BROKEN, None
+        except NetworkError as exc:
+            if isinstance(exc.__cause__, NEVER_LEFT):
+                log.warning("delivery of %s could not reach telegram: %s", label, exc)
+                return _Send.UNREACHABLE, None
+            log.error(
+                "delivery of %s hit a network error (%s); if the message arrived "
+                "it has no deletion timer",
+                label,
+                exc,
+            )
+            return _Send.UNCERTAIN, None
+        except TelegramError as exc:
+            log.warning("delivery of %s failed: %s", label, exc)
+            return _Send.UNCERTAIN, None
+
+        await self._deletion.schedule(chat_id, sent.message_id)
+        return _Send.SENT, sent.message_id

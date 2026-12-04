@@ -1,0 +1,66 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: requirements*.lock
+      - run: pip install --require-hashes -r requirements-dev.lock -r requirements-build.lock
+      - run: pip install --no-deps --no-build-isolation -e .
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: mypy
+      - run: coverage run -m pytest -W error::ResourceWarning
+      - run: coverage report
+
+  locks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - run: pip install uv==0.11.32
+      - run: uv pip compile pyproject.toml --universal --python-version 3.11 --generate-hashes -q -o requirements.lock
+      - run: uv pip compile pyproject.toml --extra dev --universal --python-version 3.11 --generate-hashes -q -o requirements-dev.lock
+      - run: printf "hatchling>=1.27\neditables>=0.5\n" | uv pip compile - --universal --python-version 3.11 --generate-hashes -q -o requirements-build.lock
+      - run: git diff --exit-code -- requirements.lock requirements-dev.lock requirements-build.lock
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - run: pip install pip-audit==2.10.1
+      - run: >-
+          pip-audit --require-hashes --disable-pip
+          -r requirements.lock -r requirements-dev.lock -r requirements-build.lock
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: docker build -t linkbot .
+      - run: docker run --rm --entrypoint python linkbot -c "import linkbot.app, linkbot.health"

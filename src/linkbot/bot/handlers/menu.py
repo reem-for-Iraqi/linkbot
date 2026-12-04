@@ -1,0 +1,83 @@
+import time
+
+from telegram import Update
+from telegram.ext import ContextTypes
+
+from linkbot.bot import callbacks, keyboards, texts
+from linkbot.bot.deps import get_deps
+from linkbot.bot.panel import answer
+from linkbot.bot.updates import query_from
+
+FORGET_CONFIRM_TTL = 600
+
+
+async def on_home(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query, user = query_from(update)
+    deps = get_deps(context)
+    await answer(query)
+    await deps.sessions.clear_awaiting(user.id)
+    await deps.panel.edit(query, user.id, texts.welcome(deps.settings.delete_after), keyboards.HOME)
+
+
+async def on_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query, user = query_from(update)
+    deps = get_deps(context)
+    settings = deps.settings
+    await answer(query)
+    await deps.panel.edit(
+        query,
+        user.id,
+        texts.help_text(settings.delete_after, settings.protect_content),
+        keyboards.BACK,
+    )
+
+
+async def on_developer(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query, user = query_from(update)
+    deps = get_deps(context)
+    await answer(query)
+    await deps.panel.edit(
+        query, user.id, texts.DEVELOPER, keyboards.developer(deps.settings.developer_url)
+    )
+
+
+async def on_create(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query, user = query_from(update)
+    deps = get_deps(context)
+    await answer(query)
+    await deps.sessions.clear_awaiting(user.id)
+    await deps.panel.edit(query, user.id, texts.CHOOSE_MODE, keyboards.CHOOSE_MODE)
+
+
+async def on_create_mode(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query, user = query_from(update)
+    deps = get_deps(context)
+    await answer(query)
+
+    mode = callbacks.parse_create(query.data)
+    if mode is None:
+        return
+    await deps.sessions.start_awaiting(user.id, mode)
+    await deps.panel.edit(query, user.id, texts.awaiting(mode), keyboards.BACK)
+
+
+async def on_forget(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query, user = query_from(update)
+    deps = get_deps(context)
+
+    issued_at = callbacks.parse_forget(query.data)
+    now = int(time.time())
+    if issued_at is None or not 0 <= now - issued_at <= FORGET_CONFIRM_TTL:
+        await answer(query, texts.FORGET_EXPIRED)
+        await deps.panel.edit(query, user.id, texts.FORGET_CONFIRM, keyboards.confirm_forget(now))
+        return
+
+    await answer(query)
+    await deps.links.forget_owner(user.id)
+    await deps.panel.edit(query, user.id, texts.FORGET_DONE, keyboards.HOME, remember=False)
+    await deps.sessions.delete(user.id)
+
+
+async def on_stale_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query, _ = query_from(update)
+    await answer(query)

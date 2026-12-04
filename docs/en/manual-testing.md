@@ -1,0 +1,66 @@
+# Manual testing
+
+English | [العربية](../ar/manual-testing.md)
+
+The automated tests use a fake Telegram server. This checklist confirms that everything works against the real one. It takes about fifteen minutes.
+
+You need a test bot from BotFather and two accounts: yours and a second one, or a friend.
+
+The quoted texts below are what the bot shows, in Arabic, with a translation in parentheses.
+
+## Setup
+
+- [ ] Start the bot with a fresh database and check that the log says `running as @...` with no errors.
+- [ ] In Telegram, type `/` and check that the five commands are listed.
+
+## Interface
+
+- [ ] `/start` shows the main screen with four buttons, and the `/start` message itself disappears.
+- [ ] "المساعدة" (help) then "رجوع" (back) edit the same message instead of sending a new one.
+- [ ] "المطوّر" (developer) shows the links, and they open when tapped.
+- [ ] `/start` twice: the old message is deleted and only one remains.
+- [ ] Send a text without tapping "إنشاء رابط" (create link): the main screen appears and no link is created.
+- [ ] Send a photo album without tapping "إنشاء رابط": all your photos stay in the chat.
+- [ ] "إنشاء رابط", then "رابط دائم" (permanent link), then type `/help`, then send a text: no link is created.
+- [ ] "إنشاء رابط", then "رابط دائم", then open someone else's link, then send a text: no link is created.
+
+## Permanent link
+
+- [ ] "إنشاء رابط", then "رابط دائم", and send a photo with a formatted caption (bold or italic), marked as a spoiler, with the caption above the photo.
+- [ ] Your photo is deleted and the link appears, and "نسخ الرابط" (copy link) really copies it.
+- [ ] Open the link from the second account: the photo arrives with the same formatting, hidden as a spoiler, caption on top, and is deleted after about five seconds.
+- [ ] Open it again: it arrives again.
+- [ ] In "روابطي" (my links), tap the link, then "معاينة" (preview): the content reaches you and is deleted after a few seconds.
+- [ ] Tap "تعطيل" (disable), then open the link from the second account: "هذا المحتوى غير متاح" (this content is not available).
+
+## One-time link
+
+- [ ] Create a one-time link for a text and check that the confirmation warns you not to open it yourself.
+- [ ] In "روابطي", tap "معاينة": the content reaches you, and the link is still in the list.
+- [ ] Open the link from the second account: the content arrives, and the link disappears from "روابطي".
+- [ ] Open it again from any account: "هذا الرابط استُخدم مسبقًا" (this link was already used).
+- [ ] Create another one-time link and open it yourself: it reaches you and is burned.
+
+## Edge cases
+
+- [ ] Send a photo album while creating: one link for the first photo, and the rest of the album is deleted from the chat.
+- [ ] Send a location or a contact while creating: "لا أستطيع تخزين هذا النوع" (I can't store this type), and the bot is still waiting for content.
+- [ ] Open any link 11 times within a minute: the "please wait" message appears.
+- [ ] `/disable` with a full link: "تم تعطيل الرابط" (link disabled).
+- [ ] Type a command that does not exist: "لا أعرف هذا الأمر" (I don't know this command).
+
+## Restart
+
+- [ ] Open a link from the second account and stop the bot right away, before five seconds pass.
+- [ ] Start it again: the copy is deleted after startup, and the log says `recovering 1 pending deletion(s)`.
+
+## Deleting data
+
+- [ ] `/forget`, then "إلغاء" (cancel): nothing is deleted.
+- [ ] `/forget`, then "نعم، احذف كل شيء" (yes, delete everything): "روابطي" is empty, and all your old links say "غير متاح".
+- [ ] `/forget`, wait more than ten minutes, then tap "نعم، احذف كل شيء": "انتهت مهلة التأكيد" (confirmation expired) appears, the confirmation is shown again, and nothing is deleted.
+
+## Docker
+
+- [ ] `docker compose up -d`, then after a minute `docker compose ps`: the container is `healthy`.
+- [ ] Open a link from the second account, then `docker compose restart` right away: the copy is deleted once the bot is back.

@@ -1,0 +1,656 @@
+import asyncio
+import logging
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import replace
+from typing import Any
+
+import pytest
+from telegram import Update
+
+from linkbot.app import build_application
+from linkbot.bot import callbacks, texts
+from linkbot.bot.deps import Deps, get_deps
+from linkbot.config import Settings
+from linkbot.models import LinkMode
+from tests.fakes import FakeTelegram, Updates
+
+OWNER, FRIEND, STRANGER = 1, 2, 3
+
+
+class Harness:
+    def __init__(self, settings: Settings, telegram: FakeTelegram) -> None:
+        self.telegram = telegram
+        self.updates = Updates()
+        self.app = build_application(settings, request=telegram)
+        self.startup_calls: list[tuple[str, dict[str, Any]]] = []
+        self.running = False
+
+    async def start(self) -> None:
+        await self.app.initialize()
+        await self.app.post_init(self.app)
+        self.startup_calls = list(self.telegram.calls)
+        self.telegram.clear()
+        self.running = True
+
+    async def stop(self) -> None:
+        if not self.running:
+            return
+        if self.app.job_queue.scheduler.running:
+            await self.app.job_queue.stop()
+        await self.app.post_shutdown(self.app)
+        await self.app.shutdown()
+        self.running = False
+
+    @property
+    def deps(self) -> Deps:
+        return get_deps(self.app)
+
+    async def feed(self, raw: dict[str, Any]) -> None:
+        await self.app.process_update(Update.de_json(raw, self.app.bot))
+
+    async def command(self, user_id: int, text: str) -> None:
+        await self.feed(self.updates.command(user_id, text))
+
+    async def press(self, user_id: int, data: str) -> None:
+        await self.feed(self.updates.callback(user_id, data))
+
+    async def create(self, user_id: int, mode: LinkMode, **message: Any) -> str:
+        await self.press(user_id, callbacks.CREATE)
+        await self.press(user_id, callbacks.create_with(mode))
+        await self.feed(self.updates.message(user_id, **message))
+        page = await self.deps.links.page(user_id, 0)
+        return page.items[0].token
+
+    async def pending_deletions(self) -> list[tuple[int, int]]:
+        rows = await self.deps.db.fetch_all("SELECT chat_id, message_id FROM pending_deletions")
+        return [(r["chat_id"], r["message_id"]) for r in rows]
+
+
+MakeBot = Callable[..., Awaitable[Harness]]
+
+
+@pytest.fixture
+async def make_bot(tmp_path, settings, caplog) -> AsyncIterator[MakeBot]:
+    started: list[Harness] = []
+
+    async def make(**overrides: Any) -> Harness:
+        overrides.setdefault("db_path", tmp_path / f"bot{len(started)}.db")
+        harness = Harness(replace(settings, **overrides), FakeTelegram())
+        await harness.start()
+        started.append(harness)
+        return harness
+
+    yield make
+
+    for harness in started:
+        await harness.stop()
+    errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+    assert errors == []
+
+
+@pytest.fixture
+async def bot(make_bot: MakeBot) -> Harness:
+    return await make_bot()
+
+
+async def test_startup_publishes_commands(bot):
+    [published] = [p for name, p in bot.startup_calls if name == "setMyCommands"]
+    assert [c["command"] for c in published["commands"]] == [c for c, _ in texts.COMMANDS]
+
+
+async def test_start_shows_welcome_and_cleans_up(bot):
+    await bot.command(OWNER, "/start")
+
+    assert bot.telegram.panel_texts() == [texts.welcome(5)]
+    assert len(bot.telegram.calls_to("deleteMessage")) == 1
+
+
+async def test_permanent_link_end_to_end(bot):
+    token = await bot.create(OWNER, LinkMode.PERMANENT, text="the secret")
+    assert any("تم إنشاء الرابط" in t for t in bot.telegram.panel_texts())
+
+    bot.telegram.clear()
+    await bot.command(FRIEND, f"/start {token}")
+    await bot.command(STRANGER, f"/start {token}")
+
+    delivered = bot.telegram.calls_to("sendMessage")
+    assert [(int(m["chat_id"]), m["text"]) for m in delivered] == [
+        (FRIEND, "the secret"),
+        (STRANGER, "the secret"),
+    ]
+    assert len(await bot.pending_deletions()) == 2
+
+
+async def test_one_time_link_end_to_end(bot):
+    token = await bot.create(OWNER, LinkMode.ONCE, **bot.updates.photo(OWNER)["message"])
+    assert any("لمرة واحدة" in t for t in bot.telegram.panel_texts())
+
+    bot.telegram.clear()
+    await bot.command(FRIEND, f"/start {token}")
+    await bot.command(STRANGER, f"/start {token}")
+
+    assert [int(p["chat_id"]) for p in bot.telegram.calls_to("sendPhoto")] == [FRIEND]
+    assert bot.telegram.sent_texts() == [texts.ALREADY_USED]
+
+
+async def test_owner_burns_own_one_time_link(bot):
+    token = await bot.create(OWNER, LinkMode.ONCE, text="x")
+    await bot.command(OWNER, f"/start {token}")
+    bot.telegram.clear()
+    await bot.command(FRIEND, f"/start {token}")
+    assert bot.telegram.sent_texts() == [texts.ALREADY_USED]
+
+
+async def test_unknown_link(bot):
+    await bot.command(FRIEND, "/start doesNotExist123")
+    assert bot.telegram.sent_texts() == [texts.NOT_AVAILABLE]
+
+
+async def test_blocked_recipient_gets_no_reply(bot):
+    token = await bot.create(OWNER, LinkMode.PERMANENT, text="x")
+    bot.telegram.clear()
+    bot.telegram.fail_next("sendMessage", 403, "Forbidden: bot was blocked by the user")
+    await bot.command(FRIEND, f"/start {token}")
+    assert len(bot.telegram.calls_to("sendMessage")) == 1
+
+
+async def test_content_without_create_shows_welcome(bot):
+    await bot.feed(bot.updates.text(OWNER, "hello"))
+    assert bot.telegram.panel_texts() == [texts.welcome(5)]
+    assert (await bot.deps.links.page(OWNER, 0)).total == 0
+
+
+async def test_unsupported_content_asks_again(bot):
+    await bot.press(OWNER, callbacks.CREATE)
+    await bot.press(OWNER, callbacks.create_with(LinkMode.PERMANENT))
+    await bot.feed(bot.updates.message(OWNER, location={"latitude": 1.0, "longitude": 2.0}))
+
+    assert texts.UNSUPPORTED in bot.telegram.panel_texts()[-1]
+
+    await bot.feed(bot.updates.text(OWNER, "second try"))
+    assert (await bot.deps.links.page(OWNER, 0)).total == 1
+
+
+async def test_long_caption_asks_again_with_same_mode(bot):
+    await bot.press(OWNER, callbacks.CREATE)
+    await bot.press(OWNER, callbacks.create_with(LinkMode.ONCE))
+    await bot.feed(bot.updates.photo(OWNER, caption="x" * 1100))
+    assert "1100" in bot.telegram.panel_texts()[-1]
+
+    await bot.feed(bot.updates.photo(OWNER, caption="short"))
+    page = await bot.deps.links.page(OWNER, 0)
+    assert page.items[0].mode == LinkMode.ONCE
+
+
+async def test_album_makes_one_link_and_removes_the_rest(bot):
+    await bot.press(OWNER, callbacks.CREATE)
+    await bot.press(OWNER, callbacks.create_with(LinkMode.PERMANENT))
+    bot.telegram.clear()
+    album = [bot.updates.photo(OWNER, f, media_group_id="album-1") for f in ("a", "b", "c")]
+    for item in album:
+        await bot.feed(item)
+
+    assert (await bot.deps.links.page(OWNER, 0)).total == 1
+    assert "مجموعة وسائط" in bot.telegram.panel_texts()[-1]
+    assert {item["message"]["message_id"] for item in album} <= bot.telegram.deleted_ids()
+
+
+async def test_quota_blocks_creation(make_bot):
+    harness = await make_bot(max_links_per_user=1)
+    await harness.create(OWNER, LinkMode.PERMANENT, text="first")
+    await harness.press(OWNER, callbacks.CREATE)
+    await harness.press(OWNER, callbacks.create_with(LinkMode.PERMANENT))
+    await harness.feed(harness.updates.text(OWNER, "second"))
+
+    assert harness.telegram.panel_texts()[-1] == texts.QUOTA["too_many_active"]
+    assert (await harness.deps.links.page(OWNER, 0)).total == 1
+
+
+async def test_opening_too_fast_is_throttled(make_bot):
+    harness = await make_bot(delivery_limit=1)
+    token = await harness.create(OWNER, LinkMode.PERMANENT, text="x")
+    harness.telegram.clear()
+
+    await harness.command(FRIEND, f"/start {token}")
+    await harness.command(FRIEND, f"/start {token}")
+
+    assert harness.telegram.sent_texts() == ["x", texts.SLOW_DOWN]
+
+
+async def test_links_list_detail_preview_and_disable(bot):
+    token = await bot.create(OWNER, LinkMode.ONCE, text="once")
+
+    await bot.command(OWNER, "/links")
+    assert texts.links_header(1) in bot.telegram.panel_texts()[-1]
+
+    await bot.press(OWNER, callbacks.view(0, 0, token))
+    assert token in bot.telegram.edited_texts()[-1]
+
+    bot.telegram.clear()
+    await bot.press(OWNER, callbacks.preview(0, 0, token))
+    assert "once" in bot.telegram.sent_texts()
+    assert await bot.deps.links.resolve(token) is not None
+
+    await bot.press(OWNER, callbacks.remove(0, token))
+    assert bot.telegram.edited_texts()[-1] == texts.NO_LINKS
+
+    bot.telegram.clear()
+    await bot.command(FRIEND, f"/start {token}")
+    assert bot.telegram.sent_texts() == [texts.NOT_AVAILABLE]
+
+
+async def test_paging_through_links(make_bot):
+    harness = await make_bot(links_page_size=2)
+    for n in range(3):
+        await harness.create(OWNER, LinkMode.PERMANENT, text=str(n))
+
+    await harness.press(OWNER, callbacks.links_list(2))
+    last_page = harness.telegram.calls_to("editMessageText")[-1]
+    buttons = [b["text"] for row in last_page["reply_markup"]["inline_keyboard"] for b in row]
+    assert texts.link_button(3) in buttons
+    assert texts.BUTTON_PREVIOUS in buttons
+    assert texts.BUTTON_NEXT not in buttons
+
+
+async def test_strangers_cannot_touch_others_links(bot):
+    token = await bot.create(OWNER, LinkMode.PERMANENT, text="mine")
+    bot.telegram.clear()
+
+    await bot.press(STRANGER, callbacks.preview(0, 0, token))
+    await bot.press(STRANGER, callbacks.remove(0, token))
+    await bot.press(STRANGER, callbacks.disable(token))
+
+    assert bot.telegram.sent_texts() == []
+    assert await bot.deps.links.resolve(token) is not None
+
+
+async def test_disable_from_created_panel(bot):
+    token = await bot.create(OWNER, LinkMode.PERMANENT, text="x")
+    await bot.press(OWNER, callbacks.disable(token))
+    assert bot.telegram.edited_texts()[-1] == texts.LINK_DISABLED
+    await bot.press(OWNER, callbacks.disable(token))
+    answers = bot.telegram.calls_to("answerCallbackQuery")
+    assert answers[-1]["text"] == texts.DISABLE_TOAST["already_disabled"]
+
+
+async def test_disable_command(bot):
+    token = await bot.create(OWNER, LinkMode.PERMANENT, text="x")
+
+    await bot.command(OWNER, "/disable")
+    assert bot.telegram.panel_texts()[-1] == texts.DISABLE_USAGE
+
+    await bot.command(OWNER, f"/disable https://t.me/link_test_bot?start={token}")
+    assert bot.telegram.panel_texts()[-1] == texts.DISABLE_REPLY["disabled"]
+
+    await bot.command(OWNER, f"/disable {token}")
+    assert bot.telegram.panel_texts()[-1] == texts.DISABLE_REPLY["already_disabled"]
+
+    await bot.command(STRANGER, f"/disable {token}")
+    assert bot.telegram.panel_texts()[-1] == texts.DISABLE_REPLY["not_found"]
+
+
+async def test_forget_removes_everything(bot):
+    permanent = await bot.create(OWNER, LinkMode.PERMANENT, text="a")
+    once = await bot.create(OWNER, LinkMode.ONCE, text="b")
+
+    await bot.command(OWNER, "/forget")
+    assert bot.telegram.panel_texts()[-1] == texts.FORGET_CONFIRM
+    assert (await bot.deps.links.page(OWNER, 0)).total == 2
+
+    await bot.press(OWNER, callbacks.forget(int(time.time())))
+    assert bot.telegram.edited_texts()[-1] == texts.FORGET_DONE
+
+    rows = await bot.deps.db.fetch_all("SELECT 1 FROM links WHERE owner_id = ?", (OWNER,))
+    assert rows == []
+    assert await bot.deps.sessions.get_panel(OWNER) is None
+
+    bot.telegram.clear()
+    await bot.command(FRIEND, f"/start {permanent}")
+    await bot.command(FRIEND, f"/start {once}")
+    assert bot.telegram.sent_texts() == [texts.NOT_AVAILABLE, texts.NOT_AVAILABLE]
+
+
+async def test_forget_leaves_other_users_alone(bot):
+    theirs = await bot.create(FRIEND, LinkMode.PERMANENT, text="theirs")
+    await bot.press(OWNER, callbacks.forget(int(time.time())))
+    assert await bot.deps.links.resolve(theirs) is not None
+
+
+async def test_menu_navigation(bot):
+    await bot.press(OWNER, callbacks.HELP)
+    await bot.press(OWNER, callbacks.DEVELOPER)
+    await bot.press(OWNER, callbacks.CREATE)
+    await bot.press(OWNER, callbacks.HOME)
+    await bot.command(OWNER, "/help")
+
+    edited = bot.telegram.edited_texts()
+    assert edited == [
+        texts.help_text(5, False),
+        texts.DEVELOPER,
+        texts.CHOOSE_MODE,
+        texts.welcome(5),
+    ]
+    assert bot.telegram.panel_texts()[-1] == texts.help_text(5, False)
+
+
+async def test_back_cancels_a_pending_create(bot):
+    await bot.press(OWNER, callbacks.CREATE)
+    await bot.press(OWNER, callbacks.create_with(LinkMode.PERMANENT))
+    await bot.press(OWNER, callbacks.HOME)
+    await bot.feed(bot.updates.text(OWNER, "too late"))
+    assert (await bot.deps.links.page(OWNER, 0)).total == 0
+
+
+async def test_unknown_command(bot):
+    await bot.command(OWNER, "/nonsense")
+    assert bot.telegram.panel_texts()[-1] == texts.UNKNOWN_COMMAND
+
+
+async def test_previous_panel_is_replaced(bot):
+    await bot.command(OWNER, "/start")
+    [first] = bot.telegram.sent_ids
+    await bot.command(OWNER, "/start")
+    assert first in bot.telegram.deleted_ids()
+    assert await bot.deps.sessions.get_panel(OWNER) == (OWNER, bot.telegram.sent_ids[-1])
+
+
+async def test_unchanged_panel_edit_is_not_an_error(bot):
+    bot.telegram.fail_next("editMessageText", 400, "Bad Request: message is not modified")
+    await bot.press(OWNER, callbacks.HELP)
+    assert await bot.deps.sessions.get_panel(OWNER) is not None
+
+
+async def test_errors_reach_the_user(bot, monkeypatch, caplog):
+    async def broken(*args: Any) -> None:
+        raise RuntimeError("database is on fire")
+
+    monkeypatch.setattr(bot.deps.links, "page", broken)
+
+    await bot.press(OWNER, callbacks.links_list(0))
+    assert bot.telegram.sent_texts() == [texts.ERROR]
+
+    await bot.command(OWNER, "/links")
+    assert bot.telegram.sent_texts() == [texts.ERROR, texts.ERROR]
+    assert await bot.deps.sessions.get_panel(OWNER) == (OWNER, bot.telegram.sent_ids[-1])
+    caplog.clear()
+
+
+async def test_housekeeping_job_cleans_up(bot):
+    token = await bot.create(OWNER, LinkMode.ONCE, text="interrupted")
+    long_ago = 1.0
+    await bot.deps.db.execute(
+        "UPDATE links SET is_active = 0, consumed_at = ?, disabled_at = ? WHERE token = ?",
+        (long_ago, long_ago, token),
+    )
+
+    [job] = [j for j in bot.app.job_queue.jobs() if j.name == "housekeeping"]
+    await job.run(bot.app)
+
+    rows = await bot.deps.db.fetch_all("SELECT 1 FROM links WHERE token = ?", (token,))
+    assert rows == []
+
+
+async def test_panel_survives_telegram_refusals(bot):
+    bot.telegram.fail_next("sendMessage", 400, "Bad Request: chat not found")
+    await bot.command(OWNER, "/start")
+    assert await bot.deps.sessions.get_panel(OWNER) is None
+
+    await bot.command(OWNER, "/start")
+    bot.telegram.fail_next("deleteMessage", 400, "Bad Request: message can't be deleted")
+    bot.telegram.fail_next("deleteMessage", 400, "Bad Request: message can't be deleted")
+    await bot.command(OWNER, "/start")
+    assert await bot.deps.sessions.get_panel(OWNER) is not None
+
+    bot.telegram.fail_next("editMessageText", 400, "Bad Request: message to edit not found")
+    await bot.press(OWNER, callbacks.HELP)
+    bot.telegram.fail_next("answerCallbackQuery", 400, "Bad Request: query is too old")
+    await bot.press(OWNER, callbacks.HELP)
+
+
+async def test_preview_of_a_gone_link_says_so(bot):
+    token = await bot.create(OWNER, LinkMode.PERMANENT, text="x")
+    await bot.deps.links.disable(token, OWNER)
+    await bot.press(OWNER, callbacks.preview(0, 0, token))
+    assert bot.telegram.calls_to("answerCallbackQuery")[-1]["text"] == texts.LINK_GONE
+
+
+async def test_viewing_a_gone_link_falls_back_to_the_list(bot):
+    token = await bot.create(OWNER, LinkMode.PERMANENT, text="x")
+    await bot.deps.links.disable(token, OWNER)
+    await bot.press(OWNER, callbacks.view(0, 0, token))
+    assert bot.telegram.edited_texts()[-1] == texts.NO_LINKS
+
+
+async def test_one_time_link_send_failure_tells_the_recipient(bot, caplog):
+    token = await bot.create(OWNER, LinkMode.ONCE, text="x")
+    bot.telegram.clear()
+    bot.telegram.fail_next("sendMessage", 400, "Bad Request: chat not found")
+    await bot.command(FRIEND, f"/start {token}")
+    assert bot.telegram.sent_texts()[-1] == texts.ONCE_FAILED
+    caplog.clear()
+
+
+async def test_concurrent_commands_leave_exactly_one_panel(bot):
+    await asyncio.gather(*(bot.command(OWNER, "/start") for _ in range(5)))
+
+    alive = set(bot.telegram.sent_ids) - bot.telegram.deleted_ids()
+    assert len(alive) == 1
+    assert await bot.deps.sessions.get_panel(OWNER) == (OWNER, alive.pop())
+
+
+async def test_concurrent_album_items_make_one_link(bot):
+    await bot.press(OWNER, callbacks.CREATE)
+    await bot.press(OWNER, callbacks.create_with(LinkMode.PERMANENT))
+    album = [bot.updates.photo(OWNER, str(n), media_group_id="g") for n in range(4)]
+
+    await asyncio.gather(*(bot.feed(item) for item in album))
+
+    assert (await bot.deps.links.page(OWNER, 0)).total == 1
+
+
+async def test_album_sent_while_idle_is_not_deleted(bot):
+    album = [bot.updates.photo(OWNER, f, media_group_id="g") for f in ("a", "b", "c")]
+    for item in album:
+        await bot.feed(item)
+
+    assert not {item["message"]["message_id"] for item in album} & bot.telegram.deleted_ids()
+    assert bot.telegram.panel_texts() == [texts.welcome(5)]
+
+
+async def test_rejected_album_does_not_turn_into_a_link(bot):
+    await bot.press(OWNER, callbacks.CREATE)
+    await bot.press(OWNER, callbacks.create_with(LinkMode.PERMANENT))
+    await bot.feed(bot.updates.photo(OWNER, "a", media_group_id="g", caption="x" * 2000))
+    await bot.feed(bot.updates.photo(OWNER, "b", media_group_id="g"))
+    assert (await bot.deps.links.page(OWNER, 0)).total == 0
+
+    await bot.feed(bot.updates.text(OWNER, "now this"))
+    assert (await bot.deps.links.page(OWNER, 0)).total == 1
+
+
+async def test_other_commands_cancel_a_pending_create(bot):
+    for command in ("/help", "/links", "/disable", "/forget", "/nonsense"):
+        await bot.press(OWNER, callbacks.CREATE)
+        await bot.press(OWNER, callbacks.create_with(LinkMode.PERMANENT))
+        await bot.command(OWNER, command)
+        await bot.feed(bot.updates.text(OWNER, "should not become a link"))
+    assert (await bot.deps.links.page(OWNER, 0)).total == 0
+
+
+async def test_create_expires(make_bot):
+    harness = await make_bot(awaiting_timeout=60)
+    await harness.press(OWNER, callbacks.CREATE)
+    await harness.press(OWNER, callbacks.create_with(LinkMode.PERMANENT))
+    await harness.deps.db.execute("UPDATE sessions SET updated_at = updated_at - 61")
+    await harness.feed(harness.updates.text(OWNER, "much later"))
+    assert (await harness.deps.links.page(OWNER, 0)).total == 0
+
+
+async def test_stale_buttons_are_answered(bot):
+    await bot.press(OWNER, "something-from-an-old-version")
+    assert len(bot.telegram.calls_to("answerCallbackQuery")) == 1
+
+
+async def test_tapping_an_old_panel_removes_the_newer_one(bot):
+    await bot.command(OWNER, "/start")
+    [current] = bot.telegram.sent_ids
+    await bot.feed(bot.updates.callback(OWNER, callbacks.HELP, panel_id=77))
+    assert current in bot.telegram.deleted_ids()
+    assert await bot.deps.sessions.get_panel(OWNER) == (OWNER, 77)
+
+
+async def test_flood_control_on_a_permanent_link_asks_to_try_again(bot):
+    token = await bot.create(OWNER, LinkMode.PERMANENT, text="x")
+    bot.telegram.clear()
+    bot.telegram.fail_next("sendMessage", 429, "Too Many Requests: retry after 45", 45)
+    await bot.command(FRIEND, f"/start {token}")
+
+    assert bot.telegram.panel_texts() == [texts.TRY_AGAIN]
+    assert await bot.deps.links.resolve(token) is not None
+
+
+async def test_rejected_content_on_a_permanent_link_reads_as_unavailable(bot, caplog):
+    token = await bot.create(OWNER, LinkMode.PERMANENT, text="x")
+    bot.telegram.clear()
+    bot.telegram.fail_next("sendMessage", 400, "Bad Request: wrong file identifier")
+    await bot.command(FRIEND, f"/start {token}")
+
+    assert bot.telegram.panel_texts() == [texts.NOT_AVAILABLE]
+    assert any("rejected the content" in r.getMessage() for r in caplog.records)
+    caplog.clear()
+
+
+async def test_flood_control_keeps_a_one_time_link_valid(bot):
+    token = await bot.create(OWNER, LinkMode.ONCE, text="still here")
+    bot.telegram.clear()
+    bot.telegram.fail_next("sendMessage", 429, "Too Many Requests: retry after 45", 45)
+
+    await bot.command(FRIEND, f"/start {token}")
+    assert bot.telegram.panel_texts() == [texts.TRY_AGAIN]
+
+    bot.telegram.clear()
+    await bot.command(FRIEND, f"/start {token}")
+    assert bot.telegram.sent_texts() == ["still here"]
+
+
+async def test_network_failure_on_a_one_time_link(bot, caplog):
+    token = await bot.create(OWNER, LinkMode.ONCE, text="x")
+    bot.telegram.clear()
+    bot.telegram.fail_next("sendMessage", 502, "Bad Gateway")
+    await bot.command(FRIEND, f"/start {token}")
+
+    assert bot.telegram.panel_texts() == [texts.ONCE_FAILED]
+    assert any("no deletion timer" in r.getMessage() for r in caplog.records)
+    caplog.clear()
+
+
+async def test_failed_preview_tells_the_owner(bot, caplog):
+    token = await bot.create(OWNER, LinkMode.PERMANENT, text="x")
+    bot.telegram.fail_next("sendMessage", 400, "Bad Request: chat not found")
+    await bot.press(OWNER, callbacks.preview(0, 0, token))
+    assert bot.telegram.calls_to("answerCallbackQuery")[-1]["text"] == texts.PREVIEW_FAILED
+    caplog.clear()
+
+
+async def test_late_deletion_jobs_still_run_on_the_real_job_queue(make_bot):
+    harness = await make_bot(delete_after=1)
+    token = await harness.create(OWNER, LinkMode.PERMANENT, text="x")
+    await harness.app.job_queue.start()
+    harness.telegram.clear()
+    await harness.command(FRIEND, f"/start {token}")
+    [copy_id] = harness.telegram.sent_ids
+
+    time.sleep(2.5)
+    await asyncio.sleep(0.5)
+
+    assert copy_id in harness.telegram.deleted_ids()
+    assert await harness.pending_deletions() == []
+
+
+async def test_restart_recovery_survives_a_slow_startup(make_bot, tmp_path):
+    path = tmp_path / "restart.db"
+    first = await make_bot(db_path=path)
+    await first.deps.deletion.schedule(FRIEND, 4242, delay=0.1)
+    await first.stop()
+
+    second = await make_bot(db_path=path)
+    time.sleep(1.5)
+    await second.app.job_queue.start()
+    await asyncio.sleep(0.5)
+
+    assert 4242 in second.telegram.deleted_ids()
+
+
+async def test_album_items_stay_when_no_link_is_made(make_bot):
+    harness = await make_bot(max_links_per_user=1)
+    await harness.create(OWNER, LinkMode.PERMANENT, text="the only one allowed")
+    await harness.press(OWNER, callbacks.CREATE)
+    await harness.press(OWNER, callbacks.create_with(LinkMode.PERMANENT))
+    harness.telegram.clear()
+
+    album = [harness.updates.photo(OWNER, str(n), media_group_id="g") for n in range(3)]
+    await asyncio.gather(*(harness.feed(item) for item in album))
+
+    assert not {item["message"]["message_id"] for item in album} & harness.telegram.deleted_ids()
+
+
+async def test_forget_does_not_reset_the_daily_limit(make_bot):
+    harness = await make_bot(max_links_per_day=1)
+    await harness.create(OWNER, LinkMode.PERMANENT, text="first")
+    await harness.press(OWNER, callbacks.forget(int(time.time())))
+
+    await harness.press(OWNER, callbacks.CREATE)
+    await harness.press(OWNER, callbacks.create_with(LinkMode.PERMANENT))
+    await harness.feed(harness.updates.text(OWNER, "second"))
+
+    assert harness.telegram.panel_texts()[-1] == texts.QUOTA["too_many_today"]
+
+
+async def test_opening_a_link_cancels_a_pending_create(bot):
+    token = await bot.create(FRIEND, LinkMode.PERMANENT, text="theirs")
+    await bot.press(OWNER, callbacks.CREATE)
+    await bot.press(OWNER, callbacks.create_with(LinkMode.PERMANENT))
+    await bot.command(OWNER, f"/start {token}")
+    await bot.feed(bot.updates.text(OWNER, "not a link"))
+    assert (await bot.deps.links.page(OWNER, 0)).total == 0
+
+
+async def test_an_old_forget_button_asks_again(bot):
+    await bot.create(OWNER, LinkMode.PERMANENT, text="keep")
+    await bot.press(OWNER, callbacks.forget(int(time.time()) - 3600))
+
+    assert bot.telegram.calls_to("answerCallbackQuery")[-1]["text"] == texts.FORGET_EXPIRED
+    assert bot.telegram.edited_texts()[-1] == texts.FORGET_CONFIRM
+    assert (await bot.deps.links.page(OWNER, 0)).total == 1
+
+
+async def test_forget_wipes_the_files_on_its_own(make_bot, tmp_path):
+    harness = await make_bot(db_path=tmp_path / "forget" / "bot.db")
+    await harness.create(OWNER, LinkMode.PERMANENT, text="forget-me-please " * 30)
+
+    await harness.press(OWNER, callbacks.forget(int(time.time())))
+
+    folder = tmp_path / "forget"
+    assert [p.name for p in folder.iterdir() if b"forget-me-please" in p.read_bytes()] == []
+
+
+async def test_contact_button_can_be_removed(make_bot):
+    harness = await make_bot(developer_url=None)
+    await harness.press(OWNER, callbacks.DEVELOPER)
+    markup = harness.telegram.calls_to("editMessageText")[-1]["reply_markup"]
+    labels = [b["text"] for row in markup["inline_keyboard"] for b in row]
+    assert texts.BUTTON_CONTACT not in labels
+    assert len(labels) == len(texts.DEVELOPER_LINKS) + 1
+
+
+async def test_heartbeat_is_written(make_bot, tmp_path):
+    beat = tmp_path / "heartbeat"
+    harness = await make_bot(health_file=beat)
+    [job] = [j for j in harness.app.job_queue.jobs() if j.name == "heartbeat"]
+    await job.run(harness.app)
+    assert beat.read_text().strip().isdigit()
+
+
+async def test_no_heartbeat_without_a_health_file(bot):
+    assert not [j for j in bot.app.job_queue.jobs() if j.name == "heartbeat"]

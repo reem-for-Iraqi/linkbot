@@ -1,0 +1,91 @@
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import Any
+
+
+class ContentType(StrEnum):
+    TEXT = "text"
+    PHOTO = "photo"
+    VIDEO = "video"
+    AUDIO = "audio"
+    VOICE = "voice"
+    DOCUMENT = "document"
+    ANIMATION = "animation"
+    VIDEO_NOTE = "video_note"
+    STICKER = "sticker"
+
+
+CAPTIONABLE = frozenset(
+    {
+        ContentType.PHOTO,
+        ContentType.VIDEO,
+        ContentType.AUDIO,
+        ContentType.VOICE,
+        ContentType.DOCUMENT,
+        ContentType.ANIMATION,
+    }
+)
+
+SPOILERABLE = frozenset({ContentType.PHOTO, ContentType.VIDEO, ContentType.ANIMATION})
+
+
+class LinkMode(StrEnum):
+    PERMANENT = "permanent"
+    ONCE = "once"
+
+
+class CreateState(StrEnum):
+    READY = "ready"
+    IDLE = "idle"
+    DUPLICATE = "duplicate"
+    IGNORED = "ignored"
+
+
+@dataclass(frozen=True, slots=True)
+class Content:
+    kind: ContentType
+    file_id: str | None = None
+    text: str | None = None
+    entities: list[dict[str, Any]] | None = None
+    meta: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class Link:
+    token: str
+    owner_id: int
+    content: Content
+    created_at: float
+    mode: LinkMode = LinkMode.PERMANENT
+
+    @property
+    def single_use(self) -> bool:
+        return self.mode == LinkMode.ONCE
+
+
+@dataclass(frozen=True, slots=True)
+class LinkSummary:
+    token: str
+    kind: ContentType
+    created_at: float
+    mode: LinkMode
+
+
+@dataclass(frozen=True, slots=True)
+class PendingDeletion:
+    chat_id: int
+    message_id: int
+    delete_at: float
+    attempts: int
+
+
+class UnsupportedContent(Exception):
+    pass
+
+
+class ContentTooLong(Exception):
+    def __init__(self, field: str, limit: int, actual: int) -> None:
+        super().__init__(f"{field} is {actual} characters, limit is {limit}")
+        self.field = field
+        self.limit = limit
+        self.actual = actual

@@ -1,0 +1,34 @@
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from telegram import InlineKeyboardMarkup
+
+from linkbot.bot import keyboards, texts
+from linkbot.bot.callbacks import LinkRef
+from linkbot.models import Link
+from linkbot.services.links import LinksPage
+
+View = tuple[str, InlineKeyboardMarkup]
+
+
+def format_time(timestamp: float, tz: ZoneInfo | None) -> str:
+    return datetime.fromtimestamp(timestamp, tz).strftime("%Y-%m-%d %H:%M")
+
+
+def links_page(page: LinksPage, tz: ZoneInfo | None) -> View:
+    if page.total == 0:
+        return texts.NO_LINKS, keyboards.BACK
+
+    rows = [
+        texts.links_row(number, item.kind, item.mode, format_time(item.created_at, tz))
+        for number, item in enumerate(page.items, start=page.offset + 1)
+    ]
+    text = "\n".join([texts.links_header(page.total), "", *rows])
+    return text, keyboards.links_page(page)
+
+
+def link_detail(link: Link, ref: LinkRef, url: str, tz: ZoneInfo | None) -> View:
+    text = texts.link_detail(
+        ref.number, link.content.kind, link.mode, format_time(link.created_at, tz), url
+    )
+    return text, keyboards.link_detail(ref, url)
