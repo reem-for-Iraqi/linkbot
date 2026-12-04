@@ -131,3 +131,9 @@ def test_health_file_is_optional(monkeypatch, tmp_path):
     assert Settings.from_env().health_file is None
     monkeypatch.setenv("HEALTH_FILE", str(tmp_path / "beat"))
     assert Settings.from_env().health_file == tmp_path / "beat"
+
+
+def test_open_notices_are_on_by_default_and_can_be_turned_off(monkeypatch):
+    assert Settings.from_env().notify_opens is True
+    monkeypatch.setenv("NOTIFY_OPENS", "false")
+    assert Settings.from_env().notify_opens is False

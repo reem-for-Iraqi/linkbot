@@ -121,3 +121,22 @@ async def test_broken_content_reads_as_unavailable(links, deletion, settings):
     token = await links.create(1, Content(kind=ContentType.PHOTO))
     delivery = make_delivery(links, deletion, settings)
     assert await delivery.open_link(FakeBot(), 5, 5, token) is Delivery.UNAVAILABLE
+
+
+async def test_on_sent_runs_only_after_a_successful_delivery(links, deletion, settings):
+    token = await links.create(1, Content(kind=ContentType.TEXT, text="hi"))
+    delivery = make_delivery(links, deletion, settings)
+    announced: list[str] = []
+
+    async def record(link):
+        announced.append(link.token)
+
+    async def fail():
+        raise BadRequest("Bad Request: wrong file identifier")
+
+    await delivery.open_link(FakeBot(fail), 5, 5, token, on_sent=record)
+    await delivery.open_link(FakeBot(), 5, 5, "doesNotExist123", on_sent=record)
+    assert announced == []
+
+    await delivery.open_link(FakeBot(), 5, 5, token, on_sent=record)
+    assert announced == [token]

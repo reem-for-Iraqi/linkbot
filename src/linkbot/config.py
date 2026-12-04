@@ -87,6 +87,7 @@ class Settings:
 
     delete_after: float = 5.0
     protect_content: bool = False
+    notify_opens: bool = True
     token_bytes: int = 16
 
     delete_max_retries: int = 3

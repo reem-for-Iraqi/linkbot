@@ -34,6 +34,7 @@ def register(app: BotApplication) -> None:
             CallbackQueryHandler(menu.on_developer, pattern=f"^{callbacks.DEVELOPER}$"),
             CallbackQueryHandler(menu.on_create, pattern=f"^{callbacks.CREATE}$"),
             CallbackQueryHandler(menu.on_forget, pattern=callbacks.FORGET_PATTERN),
+            CallbackQueryHandler(menu.on_close, pattern=f"^{callbacks.CLOSE}$"),
             CallbackQueryHandler(menu.on_create_mode, pattern=callbacks.CREATE_MODE_PATTERN),
             CallbackQueryHandler(links.on_list_page, pattern=callbacks.LIST_PATTERN),
             CallbackQueryHandler(links.on_view, pattern=callbacks.VIEW_PATTERN),

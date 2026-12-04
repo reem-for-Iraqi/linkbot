@@ -25,6 +25,7 @@ class FakeTelegram(BaseRequest):
         self._failures: dict[str, list[tuple[int, str, int | None]]] = {}
         self._message_ids = count(1000)
         self.sent_ids: list[int] = []
+        self._sent: list[tuple[int, int]] = []
         self._answered: set[str] = set()
 
     async def initialize(self) -> None:
@@ -48,6 +49,12 @@ class FakeTelegram(BaseRequest):
     def sent_texts(self) -> list[str]:
         return [p["text"] for p in self.calls_to("sendMessage")]
 
+    def texts_to(self, chat_id: int) -> list[str]:
+        return [p["text"] for p in self.calls_to("sendMessage") if int(p["chat_id"]) == chat_id]
+
+    def ids_sent_to(self, chat_id: int) -> list[int]:
+        return [message_id for chat, message_id in self._sent if chat == chat_id]
+
     def edited_texts(self) -> list[str]:
         return [p["text"] for p in self.calls_to("editMessageText")]
 
@@ -64,6 +71,7 @@ class FakeTelegram(BaseRequest):
     def clear(self) -> None:
         self.calls.clear()
         self.sent_ids.clear()
+        self._sent.clear()
 
     async def do_request(
         self,
@@ -97,6 +105,7 @@ class FakeTelegram(BaseRequest):
         if name.startswith("send"):
             message = _message(next(self._message_ids), int(params["chat_id"]), BOT_USER)
             self.sent_ids.append(message["message_id"])
+            self._sent.append((int(params["chat_id"]), message["message_id"]))
             if "text" in params:
                 message["text"] = params["text"]
             return message
@@ -114,8 +123,8 @@ def _refusal(status: int, description: str, retry_after: int | None = None) -> t
     return status, json.dumps(body).encode()
 
 
-def _user(user_id: int) -> dict[str, Any]:
-    return {"id": user_id, "is_bot": False, "first_name": f"user{user_id}"}
+def _user(user_id: int, **fields: Any) -> dict[str, Any]:
+    return {"id": user_id, "is_bot": False, "first_name": f"user{user_id}", **fields}
 
 
 def _message(message_id: int, chat_id: int, sender: dict[str, Any]) -> dict[str, Any]:
@@ -137,10 +146,12 @@ class Updates:
         message.update(fields)
         return {"update_id": next(self._update_ids), "message": message}
 
-    def command(self, user_id: int, text: str) -> dict[str, Any]:
+    def command(self, user_id: int, text: str, **sender: Any) -> dict[str, Any]:
         command = text.split()[0]
         entity = {"type": "bot_command", "offset": 0, "length": len(command)}
-        return self.message(user_id, text=text, entities=[entity])
+        update = self.message(user_id, text=text, entities=[entity])
+        update["message"]["from"] = _user(user_id, **sender)
+        return update
 
     def text(self, user_id: int, text: str) -> dict[str, Any]:
         return self.message(user_id, text=text)

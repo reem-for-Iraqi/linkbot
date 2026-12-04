@@ -269,3 +269,14 @@ async def test_a_read_timeout_still_burns_the_link(links, delivery, db, caplog):
 
     assert await delivery.open_link(FakeBot(error), 10, 10, token) is Delivery.ONCE_FAILED
     assert (await stored_content(db, token))["file_id"] is None
+
+
+async def test_on_sent_sees_a_link_that_is_already_wiped(links, delivery, db):
+    token = await links.create(1, SECRET, LinkMode.ONCE)
+    seen = []
+
+    async def record(link):
+        seen.append((await stored_content(db, token))["file_id"])
+
+    assert await delivery.open_link(FakeBot(), 10, 10, token, on_sent=record) is Delivery.SENT
+    assert seen == [None]

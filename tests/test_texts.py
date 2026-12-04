@@ -1,7 +1,7 @@
 import pytest
 
 from linkbot.bot import texts
-from linkbot.models import ContentTooLong, LinkMode
+from linkbot.models import ContentTooLong, ContentType, LinkMode
 
 
 @pytest.mark.parametrize(
@@ -51,3 +51,12 @@ def test_too_long_names_the_field():
 def test_list_row_marks_only_one_time_links():
     assert "لمرة واحدة" in texts.links_row(1, "photo", LinkMode.ONCE, "2026-01-01 10:00")
     assert "لمرة واحدة" not in texts.links_row(1, "photo", LinkMode.PERMANENT, "2026-01-01 10:00")
+
+
+def test_open_notice_text():
+    permanent = texts.link_opened("Ali", ContentType.PHOTO, "2026-12-04 05:00", single_use=False)
+    once = texts.link_opened("Ali", ContentType.TEXT, "2026-12-04 05:00", single_use=True)
+    assert permanent.startswith("تم فتح الرابط من قِبل Ali")
+    assert "2026-12-04 05:00" in permanent
+    assert texts.ONCE_CLOSED not in permanent
+    assert once.endswith(texts.ONCE_CLOSED)

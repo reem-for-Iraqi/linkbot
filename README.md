@@ -9,6 +9,8 @@ There are two kinds of links:
 - **Permanent:** works for everyone who opens it until the owner disables it.
 - **One-time:** the first click disables it and receives the content, then the content is wiped from the database. Anyone who clicks afterwards is told the link was already used.
 
+Whenever someone opens a link, the owner gets a short notice with that person's name, a button to open a chat with them, and a button to dismiss the notice. For a one-time link the notice also confirms that the link is disabled and its content wiped.
+
 It handles text, photos, videos, audio, voice messages, animations, video notes, stickers and files, and keeps text formatting, captions, media spoilers and captions placed above the media.
 
 What does not carry over:

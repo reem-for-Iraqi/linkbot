@@ -92,6 +92,20 @@ A click by the owner burns the link like anyone else's. The "معاينة" (prev
 
 When the owner disables any link, permanent or one-time, its content is wiped in the same statement that disables it. Someone who opens a one-time link that its owner disabled before it was used sees "not available", not "already used".
 
+## Open notices
+
+`bot/notices.py` tells the owner each time one of their links is opened. `DeliveryService.open_link` takes an `on_sent` callback and calls it only when a copy was actually delivered, so refused, throttled or failed opens send nothing. The service decides when; the bot layer decides what the notice looks like, which keeps Telegram wording out of the services.
+
+- The notice says "تم فتح الرابط من قِبل" (the link was opened by) followed by the opener's name, then the content type and when the link was created, so an owner with many links can tell which one it was. For a one-time link it adds that the link is disabled and its content deleted; by the time the callback runs, the content has already been wiped.
+- Telegram does not tell bots whether a message was read, so the notice reports that the link was opened, not that the content was seen.
+- The name is sent as plain text with no parse mode, so a name containing markup cannot change how the notice looks.
+- Opening your own link and previewing from "روابطي" are not announced.
+- The "فتح المحادثة" (open chat) button links to `tg://user?id=<id>`. Telegram refuses that button for accounts whose privacy settings forbid it. The bot then tries `https://t.me/<username>` if the account has one, and otherwise sends the notice without the button and says the account does not allow opening a chat.
+- "إغلاق" (close) deletes the notice.
+- If the owner has blocked the bot, the notice is dropped and the delivery is unaffected.
+
+Nothing about the opener is stored: the name goes straight into the notice and is not written to the database. People who open a link are not told that the owner is notified. `NOTIFY_OPENS=false` turns notices off for the whole bot.
+
 ## Wiping the file itself
 
 Deleting a row in SQLite does not erase its data from the file; it only marks the space as free. So the bot runs with `secure_delete`, which overwrites everything it wipes with zeros. Old page copies in the WAL file are merged into the database and the file is truncated (`wal_checkpoint(TRUNCATE)`) after every wipe: disabling a link, using up a one-time link, `/forget`, and upgrading the database at startup. The tests read the database files after each of these and check that the text is gone; the `/forget` test goes through the real handler with no extra step from the test itself.

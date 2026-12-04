@@ -45,6 +45,11 @@ def confirm_forget(issued_at: int) -> InlineKeyboardMarkup:
     )
 
 
+def open_notice(chat_url: str | None) -> InlineKeyboardMarkup:
+    rows = [[InlineKeyboardButton(texts.BUTTON_OPEN_CHAT, url=chat_url)]] if chat_url else []
+    return InlineKeyboardMarkup([*rows, [_button(texts.BUTTON_CLOSE, callbacks.CLOSE)]])
+
+
 def copy_button(url: str) -> InlineKeyboardButton:
     return InlineKeyboardButton(texts.BUTTON_COPY, copy_text=CopyTextButton(url))
 
