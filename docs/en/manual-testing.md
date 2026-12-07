@@ -51,11 +51,13 @@ The quoted texts below are what the bot shows, in Arabic, with a translation in 
 
 ## Open notices
 
-- [ ] Open a permanent link from the second account: you get "تم فتح الرابط من قِبل" (the link was opened by) with the second account's name, the content type and the link's date.
+- [ ] Open a permanent link from the second account: you get "تم فتح الرابط من قِبل" (the link was opened by) with the second account's name, the content type, the first four characters of the link's token and the link's date.
 - [ ] Open it again: a second notice arrives.
 - [ ] "فتح المحادثة" (open chat) opens the second account's chat.
 - [ ] "إغلاق" (close) deletes the notice.
-- [ ] Open a one-time link from the second account: the notice also says "تم تعطيل الرابط وحذف المحتوى بنجاح" (link disabled and content deleted).
+- [ ] Open a one-time link from the second account: the notice also says "تم تعطيل الرابط وحذف المحتوى من البوت" (link disabled and content deleted from the bot), and has no mute button.
+- [ ] Press "كتم إشعارات الرابط" (mute) under a permanent link's notice: the button disappears, and opening that link again sends no notice. Your other links still send notices.
+- [ ] Open the muted link's page in "روابطي": it says "الإشعارات: مكتومة" (notices: muted). Press "تفعيل الإشعارات" (turn notices on), then open the link again: the notice is back.
 - [ ] Open your own link, and preview from "روابطي": no notice.
 - [ ] If you can, open a link from an account whose privacy settings hide it and that has no username: the notice arrives without "فتح المحادثة" and says the account does not allow opening a chat.
 

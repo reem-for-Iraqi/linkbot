@@ -45,9 +45,23 @@ def confirm_forget(issued_at: int) -> InlineKeyboardMarkup:
     )
 
 
-def open_notice(chat_url: str | None) -> InlineKeyboardMarkup:
-    rows = [[InlineKeyboardButton(texts.BUTTON_OPEN_CHAT, url=chat_url)]] if chat_url else []
-    return InlineKeyboardMarkup([*rows, [_button(texts.BUTTON_CLOSE, callbacks.CLOSE)]])
+CLOSE = InlineKeyboardMarkup([[_button(texts.BUTTON_CLOSE, callbacks.CLOSE)]])
+
+
+def open_notice(chat_url: str | None, mute_token: str | None) -> InlineKeyboardMarkup:
+    rows = []
+    if chat_url:
+        rows.append([InlineKeyboardButton(texts.BUTTON_OPEN_CHAT, url=chat_url)])
+    if mute_token:
+        rows.append([_button(texts.BUTTON_MUTE, callbacks.mute(mute_token))])
+    return InlineKeyboardMarkup([*rows, *CLOSE.inline_keyboard])
+
+
+def without(markup: InlineKeyboardMarkup, data: str) -> InlineKeyboardMarkup:
+    rows = (
+        [button for button in row if button.callback_data != data] for row in markup.inline_keyboard
+    )
+    return InlineKeyboardMarkup([row for row in rows if row])
 
 
 def copy_button(url: str) -> InlineKeyboardButton:
@@ -94,16 +108,17 @@ def links_page(page: LinksPage) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(rows)
 
 
-def link_detail(ref: callbacks.LinkRef, url: str) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
+def link_detail(ref: callbacks.LinkRef, url: str, notified: bool | None) -> InlineKeyboardMarkup:
+    rows = [
         [
-            [
-                _button(
-                    texts.BUTTON_PREVIEW, callbacks.preview(ref.offset, ref.position, ref.token)
-                ),
-                _button(texts.BUTTON_DISABLE, callbacks.remove(ref.offset, ref.token)),
-            ],
-            [copy_button(url)],
-            [_button(texts.BUTTON_BACK, callbacks.links_list(ref.offset))],
-        ]
-    )
+            _button(texts.BUTTON_PREVIEW, callbacks.preview(ref.offset, ref.position, ref.token)),
+            _button(texts.BUTTON_DISABLE, callbacks.remove(ref.offset, ref.token)),
+        ],
+        [copy_button(url)],
+    ]
+    if notified is not None:
+        label = texts.BUTTON_MUTE if notified else texts.BUTTON_UNMUTE
+        toggle = callbacks.toggle_notices(ref.offset, ref.position, ref.token)
+        rows.append([_button(label, toggle)])
+    rows.append([_button(texts.BUTTON_BACK, callbacks.links_list(ref.offset))])
+    return InlineKeyboardMarkup(rows)

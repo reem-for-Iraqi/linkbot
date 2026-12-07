@@ -1,5 +1,8 @@
-from telegram import CallbackQuery, Update
+import logging
+
+from telegram import CallbackQuery, Message, Update
 from telegram.constants import ParseMode
+from telegram.error import TelegramError
 from telegram.ext import ContextTypes
 
 from linkbot.bot import callbacks, keyboards, texts, views
@@ -9,6 +12,8 @@ from linkbot.bot.panel import answer
 from linkbot.bot.updates import query_from
 from linkbot.services import tokens
 from linkbot.services.links import DisableResult
+
+log = logging.getLogger(__name__)
 
 
 async def on_list_page(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -80,6 +85,44 @@ async def on_remove(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await _show_list(deps, query, user.id, offset)
 
 
+async def on_mute(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query, user = query_from(update)
+    deps = get_deps(context)
+
+    token = callbacks.parse_mute(query.data)
+    muted = await deps.links.set_muted(token, user.id, True)
+    await answer(query, texts.MUTED if muted else texts.LINK_GONE)
+
+    message = query.message
+    if not isinstance(message, Message) or message.reply_markup is None:
+        return
+    try:
+        await message.edit_reply_markup(keyboards.without(message.reply_markup, query.data or ""))
+    except TelegramError as exc:
+        log.debug("could not remove the mute button: %s", exc)
+
+
+async def on_toggle_notices(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query, user = query_from(update)
+    deps = get_deps(context)
+
+    ref = callbacks.parse_ref(query.data)
+    if ref is None:
+        await answer(query)
+        return
+    link = await deps.links.resolve_owned(ref.token, user.id)
+    if link is None:
+        await answer(query, texts.LINK_GONE)
+        await _show_list(deps, query, user.id, ref.offset)
+        return
+
+    await deps.links.set_muted(link.token, user.id, not link.muted)
+    await answer(query, texts.UNMUTED if link.muted else texts.MUTED)
+    view = await _detail(deps, context, user.id, ref)
+    if view is not None:
+        await deps.panel.edit(query, user.id, *view, parse_mode=ParseMode.HTML)
+
+
 async def _show_list(deps: Deps, query: CallbackQuery, user_id: int, offset: int) -> None:
     page = await deps.links.page(user_id, offset)
     text, markup = views.links_page(page, deps.settings.timezone)
@@ -96,4 +139,4 @@ async def _detail(
     if link is None:
         return None
     url = tokens.link_url(context.bot.username, link.token)
-    return views.link_detail(link, ref, url, deps.settings.timezone)
+    return views.link_detail(link, ref, url, deps.settings.timezone, deps.settings.notify_opens)

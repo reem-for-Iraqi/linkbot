@@ -74,6 +74,13 @@ class LinkRepository:
         await self._db.checkpoint()
         return disabled
 
+    async def set_muted(self, token: str, owner_id: int, muted: bool) -> bool:
+        changed = await self._db.execute(
+            "UPDATE links SET muted = ? WHERE token = ? AND owner_id = ? AND is_active = 1",
+            (int(muted), token, owner_id),
+        )
+        return changed > 0
+
     async def claim(self, token: str) -> float | None:
         stamp = time.time()
         changed = await self._db.execute(
@@ -195,4 +202,5 @@ def _to_link(row: sqlite3.Row) -> Link:
         content=content,
         created_at=row["created_at"],
         mode=LinkMode(row["mode"]),
+        muted=bool(row["muted"]),
     )

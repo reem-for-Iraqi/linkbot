@@ -94,17 +94,25 @@ When the owner disables any link, permanent or one-time, its content is wiped in
 
 ## Open notices
 
-`bot/notices.py` tells the owner each time one of their links is opened. `DeliveryService.open_link` takes an `on_sent` callback and calls it only when a copy was actually delivered, so refused, throttled or failed opens send nothing. The service decides when; the bot layer decides what the notice looks like, which keeps Telegram wording out of the services.
+`bot/notices.py` tells the owner each time one of their links is opened. `DeliveryService.open_link` takes an `on_opened` callback and calls it only when a copy was delivered, or when a one-time link was used up by a send that may or may not have arrived. Refused, throttled or failed opens send nothing. The service decides when; the bot layer decides what the notice looks like, which keeps Telegram wording out of the services.
 
-- The notice says "تم فتح الرابط من قِبل" (the link was opened by) followed by the opener's name, then the content type and when the link was created, so an owner with many links can tell which one it was. For a one-time link it adds that the link is disabled and its content deleted; by the time the callback runs, the content has already been wiped.
+The callback does not send anything itself. It queues a job, so the person who opened the link gets their reply and their `/start` deleted without waiting for the owner's notice, and a bug in the notice ends up in the log instead of showing them an error.
+
+- The notice says "تم فتح الرابط من قِبل" (the link was opened by) followed by the opener's name, then the content type, the first four characters of the link's token and when the link was created. The token prefix tells apart two links of the same type made in the same minute; the full token is never shown. For a one-time link it adds that the link is disabled and its content deleted from the bot; by the time the callback runs, the content has already been wiped. If that wipe fails, the link is still counted as used and housekeeping wipes the content on its next run.
+- If a one-time link was used up by a send that failed halfway, the owner is told it may not have arrived, so they can make a new link.
 - Telegram does not tell bots whether a message was read, so the notice reports that the link was opened, not that the content was seen.
 - The name is sent as plain text with no parse mode, so a name containing markup cannot change how the notice looks.
 - Opening your own link and previewing from "روابطي" are not announced.
 - The "فتح المحادثة" (open chat) button links to `tg://user?id=<id>`. Telegram refuses that button for accounts whose privacy settings forbid it. The bot then tries `https://t.me/<username>` if the account has one, and otherwise sends the notice without the button and says the account does not allow opening a chat.
-- "إغلاق" (close) deletes the notice.
+- "إغلاق" (close) deletes the notice. Telegram does not let bots delete messages older than 48 hours, so for an older notice the button removes the notice's buttons instead.
 - If the owner has blocked the bot, the notice is dropped and the delivery is unaffected.
 
-Nothing about the opener is stored: the name goes straight into the notice and is not written to the database. People who open a link are not told that the owner is notified. `NOTIFY_OPENS=false` turns notices off for the whole bot.
+A permanent link posted somewhere busy can be opened hundreds of times a minute, while Telegram lets a bot send about one message a second to the same chat. Two things keep that in check:
+
+- **A cap per owner.** At most `NOTICE_LIMIT` notices per owner in `NOTICE_WINDOW` seconds, 20 a minute by default, across all of their links. Opens beyond that are counted, and one message at the end of the window says how many there were. The count lives in memory, so a restart in the middle of a window loses it.
+- **Muting.** The notice for a permanent link has a "كتم إشعارات الرابط" (mute) button, and the link's page in "روابطي" has a switch that turns notices for that link off and on again. The setting is stored with the link. One-time links have no mute button, since they can only be opened once.
+
+The opener's name is not stored: it goes straight into the notice and is not written to the database. Their chat id is: like every recipient, it sits in `pending_deletions` until their copy is deleted, and it appears in the log. People who open a link are not told that the owner is notified. `NOTIFY_OPENS=false` turns notices off for the whole bot.
 
 ## Wiping the file itself
 
@@ -125,6 +133,7 @@ Everything the bot keeps in memory is bounded and cleaned up:
 | Object | What it holds | When it is cleaned |
 |---|---|---|
 | `Throttle` | Times of recent requests per user, at most `DELIVERY_LIMIT` each | Old times on every request, idle users on every cleanup run |
+| `Notices` | Times of recent notices per owner, at most `NOTICE_LIMIT` each, and a count of the opens held back | Times like `Throttle`; the count when its summary is sent |
 | `Albums` | The outcome of each album | After two minutes |
 | `Panel` | A lock per user | Each lock disappears by itself once nobody is using it (`WeakValueDictionary`) |
 | `DeletionService` | The current deletion job for each copy | When the job runs or is replaced |

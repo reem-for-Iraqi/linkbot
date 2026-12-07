@@ -68,6 +68,8 @@ def test_values_are_read(monkeypatch):
         ("DB_PATH", ":memory:"),
         ("SWEEP_INTERVAL", "1"),
         ("SWEEP_BATCH", "10000"),
+        ("NOTICE_LIMIT", "-1"),
+        ("NOTICE_WINDOW", "0"),
     ],
 )
 def test_bad_values_stop_startup_with_the_variable_name(monkeypatch, name, value):
@@ -79,9 +81,11 @@ def test_bad_values_stop_startup_with_the_variable_name(monkeypatch, name, value
 def test_zero_disables_limits(monkeypatch):
     monkeypatch.setenv("MAX_LINKS_PER_USER", "0")
     monkeypatch.setenv("DELIVERY_LIMIT", "0")
+    monkeypatch.setenv("NOTICE_LIMIT", "0")
     settings = Settings.from_env()
     assert settings.max_links_per_user == 0
     assert settings.delivery_limit == 0
+    assert settings.notice_limit == 0
 
 
 def test_settings_built_in_code_are_validated_too():

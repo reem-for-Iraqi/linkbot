@@ -27,8 +27,8 @@ def links_page(page: LinksPage, tz: ZoneInfo | None) -> View:
     return text, keyboards.links_page(page)
 
 
-def link_detail(link: Link, ref: LinkRef, url: str, tz: ZoneInfo | None) -> View:
-    text = texts.link_detail(
-        ref.number, link.content.kind, link.mode, format_time(link.created_at, tz), url
-    )
-    return text, keyboards.link_detail(ref, url)
+def link_detail(link: Link, ref: LinkRef, url: str, tz: ZoneInfo | None, notices: bool) -> View:
+    notified = None if link.single_use or not notices else not link.muted
+    created = format_time(link.created_at, tz)
+    text = texts.link_detail(ref.number, link.content.kind, link.mode, created, url, notified)
+    return text, keyboards.link_detail(ref, url, notified)

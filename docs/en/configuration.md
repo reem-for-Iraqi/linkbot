@@ -37,7 +37,7 @@ Boolean variables accept `true`, `yes`, `on` or `1`, and `false`, `no`, `off` or
 
 ## Limits
 
-A value of `0` for the link and delivery limits means no limit.
+A value of `0` for the link, delivery and notice limits means no limit.
 
 | Variable | Default | Range | Description |
 |---|---|---|---|
@@ -45,6 +45,8 @@ A value of `0` for the link and delivery limits means no limit.
 | `MAX_LINKS_PER_DAY` | `1000` | 0 and up | Maximum links a user can create in 24 hours |
 | `DELIVERY_LIMIT` | `10` | 0 to 10000 | How many links a user can open within the window |
 | `DELIVERY_WINDOW` | `60` | 1 to 86400 | Window length in seconds |
+| `NOTICE_LIMIT` | `20` | 0 to 10000 | How many open notices an owner gets within the window. Opens beyond that are summed up in one message at the end of the window |
+| `NOTICE_WINDOW` | `60` | 1 to 86400 | Window length in seconds |
 | `AWAITING_TIMEOUT` | `3600` | 60 to 604800 | Seconds after the last interaction before the bot stops waiting for content after "create link" |
 | `TOKEN_BYTES` | `16` | 16 to 32 | Length of the random token in bytes |
 | `LINKS_PAGE_SIZE` | `8` | 1 to 20 | Links per page |

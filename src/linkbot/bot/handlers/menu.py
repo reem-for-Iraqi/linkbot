@@ -1,12 +1,16 @@
+import logging
 import time
 
 from telegram import Message, Update
+from telegram.error import TelegramError
 from telegram.ext import ContextTypes
 
 from linkbot.bot import callbacks, keyboards, texts
 from linkbot.bot.deps import get_deps
-from linkbot.bot.panel import answer, discard
+from linkbot.bot.panel import answer
 from linkbot.bot.updates import query_from
+
+log = logging.getLogger(__name__)
 
 FORGET_CONFIRM_TTL = 600
 
@@ -87,4 +91,14 @@ async def on_close(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query, _ = query_from(update)
     await answer(query)
     message = query.message
-    await discard(message if isinstance(message, Message) else None)
+    if not isinstance(message, Message):
+        return
+    try:
+        await message.delete()
+        return
+    except TelegramError as exc:
+        log.debug("could not delete message %s, clearing its buttons: %s", message.message_id, exc)
+    try:
+        await message.edit_reply_markup(None)
+    except TelegramError as exc:
+        log.debug("could not clear the buttons of %s: %s", message.message_id, exc)
