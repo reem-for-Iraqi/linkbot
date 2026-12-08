@@ -1,5 +1,5 @@
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from enum import StrEnum
 
 import httpx
@@ -36,8 +36,9 @@ class _Send(StrEnum):
 
 
 NOT_SENT = frozenset({_Send.BLOCKED, _Send.BUSY, _Send.UNREACHABLE})
+ANNOUNCED = frozenset({Delivery.SENT, Delivery.ONCE_FAILED})
 
-OnSent = Callable[[Link], Awaitable[None]]
+OnOpened = Callable[[Link, bool], None]
 NEVER_LEFT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 
 
@@ -60,7 +61,7 @@ class DeliveryService:
         chat_id: int,
         user_id: int,
         token: str,
-        on_sent: OnSent | None = None,
+        on_opened: OnOpened | None = None,
     ) -> Delivery:
         if not self._throttle.allow(user_id):
             return Delivery.THROTTLED
@@ -73,8 +74,8 @@ class DeliveryService:
         else:
             result = await self._open_permanent(bot, chat_id, link)
 
-        if result is Delivery.SENT and on_sent is not None:
-            await on_sent(link)
+        if on_opened is not None and result in ANNOUNCED:
+            on_opened(link, result is Delivery.SENT)
         return result
 
     async def preview(self, bot: Bot, chat_id: int, link: Link) -> bool:

@@ -27,6 +27,8 @@ BUTTON_FORGET = "نعم، احذف كل شيء"
 BUTTON_CANCEL = "إلغاء"
 BUTTON_OPEN_CHAT = "فتح المحادثة"
 BUTTON_CLOSE = "إغلاق"
+BUTTON_MUTE = "كتم إشعارات الرابط"
+BUTTON_UNMUTE = "تفعيل الإشعارات"
 
 DEVELOPER_LINKS = (
     ("عبق الحياة", "https://t.me/Rio_Ayham"),
@@ -121,7 +123,13 @@ FORGET_CONFIRM = (
 FORGET_DONE = "تم حذف كل روابطك ومحتواها من البوت."
 FORGET_EXPIRED = "انتهت مهلة التأكيد"
 NO_CHAT_LINK = "لا يسمح هذا الحساب بفتح محادثته."
-ONCE_CLOSED = "تم تعطيل الرابط وحذف المحتوى بنجاح."
+ONCE_CLOSED = "تم تعطيل الرابط وحذف المحتوى من البوت."
+ONCE_UNSURE = (
+    "حدث خلل أثناء الإرسال، وقد لا يكون المحتوى وصله. تم تعطيل الرابط وحذف المحتوى "
+    "من البوت، فإن لم يصله أنشئ له رابطًا جديدًا."
+)
+MUTED = "لن تصلك إشعارات هذا الرابط"
+UNMUTED = "ستصلك إشعارات هذا الرابط"
 
 _FIELD_NAMES = {"caption": "التعليق"}
 
@@ -131,6 +139,7 @@ _COUNTED = {3: "ثلاث", 4: "أربع", 5: "خمس", 6: "ست", 7: "سبع", 8
 _SECONDS = ("ثانية واحدة", "ثانيتين", "ثوانٍ", "ثانية")
 _MINUTES = ("دقيقة واحدة", "دقيقتين", "دقائق", "دقيقة")
 _HOURS = ("ساعة واحدة", "ساعتين", "ساعات", "ساعة")
+_TIMES = ("مرة واحدة", "مرتين", "مرات", "مرة")
 
 
 def duration(seconds: float) -> str:
@@ -239,22 +248,47 @@ def links_row(number: int, kind: ContentType, mode: LinkMode, created: str) -> s
     return f"{number}. {label} — {created}"
 
 
-def link_detail(number: int, kind: ContentType, mode: LinkMode, created: str, url: str) -> str:
-    return "\n".join(
-        (
-            link_button(number),
-            "",
-            f"النوع: {type_label(kind)}",
-            f"الصلاحية: {mode_label(mode)}",
-            f"التاريخ: {created}",
-            "",
-            f"<code>{url}</code>",
-        )
-    )
+def link_detail(
+    number: int,
+    kind: ContentType,
+    mode: LinkMode,
+    created: str,
+    url: str,
+    notified: bool | None,
+) -> str:
+    lines = [
+        link_button(number),
+        "",
+        f"النوع: {type_label(kind)}",
+        f"الصلاحية: {mode_label(mode)}",
+        f"التاريخ: {created}",
+    ]
+    if notified is not None:
+        lines.append(f"الإشعارات: {'مفعّلة' if notified else 'مكتومة'}")
+    lines += ["", f"<code>{url}</code>"]
+    return "\n".join(lines)
 
 
-def link_opened(name: str, kind: ContentType, created: str, single_use: bool) -> str:
-    lines = [f"تم فتح الرابط من قِبل {name}", "", f"{type_label(kind)}، أُنشئ في {created}"]
-    if single_use:
+def link_opened(
+    name: str, kind: ContentType, created: str, token: str, single_use: bool, delivered: bool
+) -> str:
+    lines = [
+        f"تم فتح الرابط من قِبل \u2068{name}\u2069",
+        "",
+        f"النوع: {type_label(kind)}",
+        f"الرمز: {token[:4]}…",
+        f"التاريخ: {created}",
+    ]
+    if not delivered:
+        lines += ["", ONCE_UNSURE]
+    elif single_use:
         lines += ["", ONCE_CLOSED]
     return "\n".join(lines)
+
+
+def opens_held(count: int) -> str:
+    return (
+        f"فُتحت روابطك {_counted(count, _TIMES)} بعد آخر إشعار، ولم أرسل إشعارًا لكل مرة "
+        "حتى لا تمتلئ المحادثة.\n\n"
+        "يمكنك كتم إشعارات أي رابط دائم من الزر الذي تحت إشعاره، أو من «روابطي»."
+    )

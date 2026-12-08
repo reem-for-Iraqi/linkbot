@@ -70,6 +70,17 @@ PRAGMA user_version = 7;
 """
 )
 
+V8 = (
+    V7.replace("PRAGMA user_version = 7;", "")
+    + """
+DROP INDEX idx_links_active_created;
+CREATE TABLE creations (owner_id INTEGER NOT NULL, created_at REAL NOT NULL);
+CREATE INDEX idx_creations_owner ON creations (owner_id, created_at);
+CREATE INDEX idx_creations_created ON creations (created_at);
+PRAGMA user_version = 8;
+"""
+)
+
 SAMPLE_ROWS = """
 INSERT INTO links (token, owner_id, content_type, text, created_at)
     VALUES ('activeToken1', 7, 'text', 'keep me', CAST(strftime('%s', 'now') AS REAL));
@@ -78,7 +89,8 @@ INSERT INTO links (token, owner_id, content_type, text, is_active, created_at)
 INSERT INTO pending_deletions (chat_id, message_id, delete_at) VALUES (1, 2, 1500);
 """
 
-HISTORY = {"pre-v5": PRE_V5, "v5": V5, "v6": V6, "v7": V7}
+BEFORE_V8 = {"pre-v5": PRE_V5, "v5": V5, "v6": V6, "v7": V7}
+HISTORY = BEFORE_V8 | {"v8": V8}
 
 
 def shape(conn: sqlite3.Connection) -> dict[str, object]:
@@ -130,11 +142,11 @@ def test_every_old_schema_ends_up_identical_to_a_fresh_one(
     assert shape(upgraded) == fresh_shape
 
 
-@pytest.mark.parametrize("version", HISTORY)
+@pytest.mark.parametrize("version", BEFORE_V8)
 def test_upgrades_keep_active_data_and_wipe_disabled_content(tmp_path, raw_sqlite, version):
     path = tmp_path / f"{version}.db"
     conn = raw_sqlite(path)
-    conn.executescript(HISTORY[version] + SAMPLE_ROWS)
+    conn.executescript(BEFORE_V8[version] + SAMPLE_ROWS)
     conn.close()
 
     open_and_close(path)
@@ -148,6 +160,18 @@ def test_upgrades_keep_active_data_and_wipe_disabled_content(tmp_path, raw_sqlit
     pending = upgraded.execute("SELECT chat_id, message_id FROM pending_deletions").fetchall()
     assert pending == [(1, 2)]
     assert b"forget me" not in path.read_bytes()
+
+
+def test_existing_links_keep_their_notices_after_the_upgrade(tmp_path, raw_sqlite):
+    path = tmp_path / "v8.db"
+    conn = raw_sqlite(path)
+    conn.executescript(V8 + SAMPLE_ROWS)
+    conn.close()
+
+    open_and_close(path)
+
+    upgraded = raw_sqlite(path)
+    assert upgraded.execute("SELECT DISTINCT muted FROM links").fetchall() == [(0,)]
 
 
 def test_reopening_does_not_repeat_one_off_steps(tmp_path, raw_sqlite):

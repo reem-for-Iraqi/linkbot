@@ -160,7 +160,16 @@ class Updates:
         size = {"file_id": file_id, "file_unique_id": f"u-{file_id}", "width": 640, "height": 480}
         return self.message(user_id, photo=[size], **fields)
 
-    def callback(self, user_id: int, data: str, panel_id: int = 500) -> dict[str, Any]:
+    def callback(
+        self,
+        user_id: int,
+        data: str,
+        panel_id: int = 500,
+        reply_markup: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        message = _message(panel_id, user_id, BOT_USER) | {"text": "panel"}
+        if reply_markup is not None:
+            message["reply_markup"] = reply_markup
         return {
             "update_id": next(self._update_ids),
             "callback_query": {
@@ -168,7 +177,7 @@ class Updates:
                 "from": _user(user_id),
                 "chat_instance": "instance",
                 "data": data,
-                "message": _message(panel_id, user_id, BOT_USER) | {"text": "panel"},
+                "message": message,
             },
         }
 

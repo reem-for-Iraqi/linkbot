@@ -11,6 +11,7 @@ from linkbot.bot import texts
 from linkbot.bot.albums import Albums
 from linkbot.bot.deps import KEY, BotApplication, Deps, get_deps
 from linkbot.bot.handlers import register
+from linkbot.bot.notices import Notices
 from linkbot.bot.panel import Panel
 from linkbot.config import Settings
 from linkbot.health import HEARTBEAT_INTERVAL
@@ -66,6 +67,7 @@ def build_deps(settings: Settings, db: Database) -> Deps:
         throttle=throttle,
         panel=Panel(sessions),
         albums=Albums(),
+        notices=Notices(settings),
     )
 
 
@@ -75,6 +77,7 @@ async def _on_startup(app: BotApplication) -> None:
     if job_queue is None:
         raise RuntimeError("job queue disappeared after build")
     deps.deletion.start(job_queue)
+    deps.notices.start(job_queue)
     await deps.deletion.recover()
     await deps.links.wipe_interrupted(grace=0)
     job_queue.run_repeating(
@@ -110,7 +113,7 @@ async def _housekeeping(context: ContextTypes.DEFAULT_TYPE) -> None:
     removed = await deps.sessions.purge_idle(time.time() - deps.settings.session_max_age)
     if removed:
         log.info("cleared %d idle session(s)", removed)
-    forgotten = deps.throttle.prune()
+    forgotten = deps.throttle.prune() + deps.notices.prune()
     if forgotten:
         log.debug("forgot the rate history of %d idle user(s)", forgotten)
     await deps.db.checkpoint()

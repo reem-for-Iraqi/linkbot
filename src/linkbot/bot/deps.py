@@ -4,6 +4,7 @@ from typing import Any
 from telegram.ext import Application, ContextTypes, ExtBot, JobQueue
 
 from linkbot.bot.albums import Albums
+from linkbot.bot.notices import Notices
 from linkbot.bot.panel import Panel
 from linkbot.config import Settings
 from linkbot.services.deletion import DeletionService
@@ -35,6 +36,7 @@ class Deps:
     throttle: Throttle
     panel: Panel
     albums: Albums
+    notices: Notices
 
 
 def get_deps(source: ContextTypes.DEFAULT_TYPE | BotApplication) -> Deps:

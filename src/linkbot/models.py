@@ -57,6 +57,7 @@ class Link:
     content: Content
     created_at: float
     mode: LinkMode = LinkMode.PERMANENT
+    muted: bool = False
 
     @property
     def single_use(self) -> bool:

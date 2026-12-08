@@ -48,6 +48,12 @@ class Harness:
 
     async def feed(self, raw: dict[str, Any]) -> None:
         await self.app.process_update(Update.de_json(raw, self.app.bot))
+        await self.run_jobs("open-notice")
+
+    async def run_jobs(self, name: str) -> None:
+        for job in self.app.job_queue.get_jobs_by_name(name):
+            job.schedule_removal()
+            await job.run(self.app)
 
     async def command(self, user_id: int, text: str) -> None:
         await self.feed(self.updates.command(user_id, text))
@@ -426,7 +432,8 @@ async def test_one_time_link_send_failure_tells_the_recipient(bot, caplog):
     bot.telegram.clear()
     bot.telegram.fail_next("sendMessage", 400, "Bad Request: chat not found")
     await bot.command(FRIEND, f"/start {token}")
-    assert bot.telegram.sent_texts()[-1] == texts.ONCE_FAILED
+    assert bot.telegram.texts_to(FRIEND)[-1] == texts.ONCE_FAILED
+    assert bot.telegram.texts_to(OWNER)[-1].endswith(texts.ONCE_UNSURE)
     caplog.clear()
 
 
@@ -539,7 +546,8 @@ async def test_network_failure_on_a_one_time_link(bot, caplog):
     bot.telegram.fail_next("sendMessage", 502, "Bad Gateway")
     await bot.command(FRIEND, f"/start {token}")
 
-    assert bot.telegram.panel_texts() == [texts.ONCE_FAILED]
+    assert bot.telegram.texts_to(FRIEND)[-1] == texts.ONCE_FAILED
+    assert bot.telegram.texts_to(OWNER)[-1].endswith(texts.ONCE_UNSURE)
     assert any("no deletion timer" in r.getMessage() for r in caplog.records)
     caplog.clear()
 
@@ -666,12 +674,14 @@ async def test_owner_is_told_who_opened_a_permanent_link(bot):
     await bot.command(FRIEND, f"/start {token}")
 
     [notice] = [p for p in bot.telegram.calls_to("sendMessage") if int(p["chat_id"]) == OWNER]
-    assert notice["text"].startswith(f"تم فتح الرابط من قِبل user{FRIEND}")
+    assert notice["text"].startswith(f"تم فتح الرابط من قِبل \u2068user{FRIEND}\u2069")
+    assert f"الرمز: {token[:4]}…" in notice["text"]
     assert texts.type_label(ContentType.PHOTO) in notice["text"]
     assert texts.ONCE_CLOSED not in notice["text"]
     assert "parse_mode" not in notice
     assert buttons(notice) == [
         {"text": texts.BUTTON_OPEN_CHAT, "url": f"tg://user?id={FRIEND}"},
+        {"text": texts.BUTTON_MUTE, "callback_data": callbacks.mute(token)},
         {"text": texts.BUTTON_CLOSE, "callback_data": callbacks.CLOSE},
     ]
 
@@ -738,7 +748,10 @@ async def test_private_account_without_username_gets_a_notice_without_the_button
 
     last = [p for p in bot.telegram.calls_to("sendMessage") if int(p["chat_id"]) == OWNER][-1]
     assert last["text"].endswith(texts.NO_CHAT_LINK)
-    assert buttons(last) == [{"text": texts.BUTTON_CLOSE, "callback_data": callbacks.CLOSE}]
+    assert buttons(last) == [
+        {"text": texts.BUTTON_MUTE, "callback_data": callbacks.mute(token)},
+        {"text": texts.BUTTON_CLOSE, "callback_data": callbacks.CLOSE},
+    ]
 
 
 async def test_owner_who_blocked_the_bot_does_not_break_delivery(bot):
@@ -792,3 +805,155 @@ async def test_a_failed_notice_is_not_retried_and_does_not_break_delivery(bot, s
 
     assert len(bot.telegram.texts_to(OWNER)) == 1
     assert len(await bot.pending_deletions()) == 1
+
+
+async def test_the_opener_is_answered_before_the_owner_is_told(bot):
+    token = await bot.create(OWNER, LinkMode.PERMANENT, text="x")
+    bot.telegram.clear()
+
+    await bot.command(FRIEND, f"/start {token}")
+
+    names = [
+        name
+        for name, params in bot.telegram.calls
+        if name == "deleteMessage" or int(params.get("chat_id", 0)) == OWNER
+    ]
+    assert names.index("deleteMessage") < names.index("sendMessage")
+
+
+@pytest.mark.filterwarnings("ignore:Tasks created via:UserWarning")
+async def test_a_broken_notice_never_reaches_the_recipient(bot, monkeypatch, caplog):
+    token = await bot.create(OWNER, LinkMode.PERMANENT, text="x")
+    bot.telegram.clear()
+
+    def broken(*args: Any, **kwargs: Any) -> str:
+        raise RuntimeError("bug in the notice")
+
+    monkeypatch.setattr(texts, "link_opened", broken)
+    await bot.command(FRIEND, f"/start {token}")
+    for _ in range(3):
+        await asyncio.sleep(0)
+
+    assert bot.telegram.texts_to(FRIEND) == ["x"]
+    assert texts.ERROR not in bot.telegram.sent_texts()
+    assert any("bug in the notice" in str(r.exc_info) for r in caplog.records if r.exc_info)
+
+
+async def test_notices_are_capped_per_owner_and_the_rest_summed_up(make_bot):
+    harness = await make_bot(notice_limit=2)
+    token = await harness.create(OWNER, LinkMode.PERMANENT, text="x")
+    harness.telegram.clear()
+
+    for viewer in (FRIEND, STRANGER, FRIEND, STRANGER, FRIEND):
+        await harness.command(viewer, f"/start {token}")
+
+    assert len(harness.telegram.texts_to(FRIEND)) == 3
+    assert len(harness.telegram.texts_to(OWNER)) == 2
+    assert len(harness.app.job_queue.get_jobs_by_name("open-summary")) == 1
+
+    await harness.run_jobs("open-summary")
+    assert harness.telegram.texts_to(OWNER)[-1] == texts.opens_held(3)
+
+    harness.telegram.clear()
+    await harness.run_jobs("open-summary")
+    assert harness.telegram.texts_to(OWNER) == []
+
+
+async def test_owner_can_mute_a_link_from_its_notice(bot):
+    token = await bot.create(OWNER, LinkMode.PERMANENT, text="x")
+    other = await bot.create(OWNER, LinkMode.PERMANENT, text="y")
+    bot.telegram.clear()
+    await bot.command(FRIEND, f"/start {token}")
+    [notice] = [p for p in bot.telegram.calls_to("sendMessage") if int(p["chat_id"]) == OWNER]
+
+    await bot.feed(
+        bot.updates.callback(
+            OWNER, callbacks.mute(token), panel_id=900, reply_markup=notice["reply_markup"]
+        )
+    )
+
+    assert bot.telegram.calls_to("answerCallbackQuery")[-1]["text"] == texts.MUTED
+    [edit] = bot.telegram.calls_to("editMessageReplyMarkup")
+    assert int(edit["message_id"]) == 900
+    assert buttons(edit) == [
+        b for b in buttons(notice) if b.get("callback_data") != callbacks.mute(token)
+    ]
+
+    bot.telegram.clear()
+    await bot.command(FRIEND, f"/start {token}")
+    await bot.command(FRIEND, f"/start {other}")
+    assert bot.telegram.texts_to(FRIEND) == ["x", "y"]
+    [only] = bot.telegram.texts_to(OWNER)
+    assert f"الرمز: {other[:4]}…" in only
+
+
+async def test_only_the_owner_can_mute_a_link(bot):
+    token = await bot.create(OWNER, LinkMode.PERMANENT, text="x")
+
+    await bot.press(STRANGER, callbacks.mute(token))
+
+    assert bot.telegram.calls_to("answerCallbackQuery")[-1]["text"] == texts.LINK_GONE
+    link = await bot.deps.links.resolve(token)
+    assert link is not None and not link.muted
+
+
+async def test_notices_can_be_switched_from_the_link_page(bot):
+    token = await bot.create(OWNER, LinkMode.PERMANENT, text="x")
+    await bot.press(OWNER, callbacks.view(0, 0, token))
+    assert "الإشعارات: مفعّلة" in bot.telegram.edited_texts()[-1]
+
+    await bot.press(OWNER, callbacks.toggle_notices(0, 0, token))
+    assert bot.telegram.calls_to("answerCallbackQuery")[-1]["text"] == texts.MUTED
+    last = bot.telegram.calls_to("editMessageText")[-1]
+    assert "الإشعارات: مكتومة" in last["text"]
+    assert texts.BUTTON_UNMUTE in [b["text"] for b in buttons(last)]
+
+    bot.telegram.clear()
+    await bot.command(FRIEND, f"/start {token}")
+    assert bot.telegram.texts_to(OWNER) == []
+
+    await bot.press(OWNER, callbacks.toggle_notices(0, 0, token))
+    assert bot.telegram.calls_to("answerCallbackQuery")[-1]["text"] == texts.UNMUTED
+    assert "الإشعارات: مفعّلة" in bot.telegram.edited_texts()[-1]
+
+
+async def test_toggling_a_gone_link_falls_back_to_the_list(bot):
+    token = await bot.create(OWNER, LinkMode.PERMANENT, text="x")
+    await bot.deps.links.disable(token, OWNER)
+
+    await bot.press(OWNER, callbacks.toggle_notices(0, 0, token))
+
+    assert bot.telegram.calls_to("answerCallbackQuery")[-1]["text"] == texts.LINK_GONE
+    assert bot.telegram.edited_texts()[-1] == texts.NO_LINKS
+
+
+async def test_one_time_links_have_no_mute_option(bot):
+    token = await bot.create(OWNER, LinkMode.ONCE, text="x")
+    await bot.press(OWNER, callbacks.view(0, 0, token))
+    detail = bot.telegram.calls_to("editMessageText")[-1]
+    assert "الإشعارات" not in detail["text"]
+    assert texts.BUTTON_MUTE not in [b["text"] for b in buttons(detail)]
+
+    bot.telegram.clear()
+    await bot.command(FRIEND, f"/start {token}")
+    [notice] = [p for p in bot.telegram.calls_to("sendMessage") if int(p["chat_id"]) == OWNER]
+    assert texts.BUTTON_MUTE not in [b["text"] for b in buttons(notice)]
+
+
+async def test_link_page_hides_notices_when_they_are_off(make_bot):
+    harness = await make_bot(notify_opens=False)
+    token = await harness.create(OWNER, LinkMode.PERMANENT, text="x")
+    await harness.press(OWNER, callbacks.view(0, 0, token))
+    detail = harness.telegram.calls_to("editMessageText")[-1]
+    assert "الإشعارات" not in detail["text"]
+    assert texts.BUTTON_MUTE not in [b["text"] for b in buttons(detail)]
+
+
+async def test_close_clears_the_buttons_when_the_notice_is_too_old_to_delete(bot):
+    bot.telegram.fail_next("deleteMessage", 400, "Bad Request: message can't be deleted")
+
+    await bot.feed(bot.updates.callback(OWNER, callbacks.CLOSE, panel_id=321))
+
+    [edit] = bot.telegram.calls_to("editMessageReplyMarkup")
+    assert int(edit["message_id"]) == 321
+    assert "reply_markup" not in edit

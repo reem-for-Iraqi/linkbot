@@ -82,6 +82,9 @@ class LinkService:
             return DisableResult.ALREADY_DISABLED
         return DisableResult.NOT_FOUND
 
+    async def set_muted(self, token: str, owner_id: int, muted: bool) -> bool:
+        return tokens.is_valid(token) and await self._repo.set_muted(token, owner_id, muted)
+
     async def claim(self, token: str) -> Claim | None:
         stamp = await self._repo.claim(token)
         if stamp is None:
@@ -94,9 +97,14 @@ class LinkService:
             if nothing_sent and await self._repo.release(claim.token, claim.stamp):
                 return True
             await self._repo.wipe(claim.token)
-            return False
+        except Exception:
+            log.exception(
+                "could not settle one-time link %s, housekeeping will wipe it",
+                tokens.redact(claim.token),
+            )
         finally:
             self._in_flight.discard(claim.token)
+        return False
 
     def is_in_flight(self, token: str) -> bool:
         return token in self._in_flight

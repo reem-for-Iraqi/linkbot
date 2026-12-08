@@ -3,7 +3,7 @@ import time
 from telegram import Update
 from telegram.ext import ContextTypes
 
-from linkbot.bot import keyboards, notices, texts, views
+from linkbot.bot import keyboards, texts, views
 from linkbot.bot.deps import get_deps
 from linkbot.bot.panel import discard
 from linkbot.bot.updates import message_from
@@ -26,17 +26,16 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
     await deps.sessions.clear_awaiting(user.id)
     if context.args:
-        notify = deps.settings.notify_opens
 
-        async def announce(link: Link) -> None:
-            await notices.announce_open(context.bot, link, user, deps.settings.timezone)
+        def announce(link: Link, delivered: bool) -> None:
+            deps.notices.opened(link, user, delivered)
 
         result = await deps.delivery.open_link(
             context.bot,
             message.chat_id,
             user.id,
             context.args[0],
-            on_sent=announce if notify else None,
+            on_opened=announce if deps.settings.notify_opens else None,
         )
         await discard(message)
         reply = DELIVERY_REPLIES.get(result)

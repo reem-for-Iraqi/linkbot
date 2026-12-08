@@ -114,6 +114,9 @@ class Settings:
     delivery_limit: int = 10
     delivery_window: float = 60.0
 
+    notice_limit: int = 20
+    notice_window: float = 60.0
+
     awaiting_timeout: float = HOUR
     disabled_retention_days: float = 30.0
     session_max_age: float = DAY
@@ -215,6 +218,8 @@ RANGES: dict[str, tuple[float, float]] = {
     "max_links_per_day": (0, 1_000_000_000),
     "delivery_limit": (0, 10_000),
     "delivery_window": (1, DAY),
+    "notice_limit": (0, 10_000),
+    "notice_window": (1, DAY),
     "awaiting_timeout": (60, 7 * DAY),
     "disabled_retention_days": (0, 3_650),
     "session_max_age": (60, 365 * DAY),

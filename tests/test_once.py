@@ -271,12 +271,45 @@ async def test_a_read_timeout_still_burns_the_link(links, delivery, db, caplog):
     assert (await stored_content(db, token))["file_id"] is None
 
 
-async def test_on_sent_sees_a_link_that_is_already_wiped(links, delivery, db):
+async def test_on_opened_runs_after_the_claim_is_settled(links, delivery, db):
     token = await links.create(1, SECRET, LinkMode.ONCE)
     seen = []
 
-    async def record(link):
-        seen.append((await stored_content(db, token))["file_id"])
+    def record(link, delivered):
+        seen.append((links.is_in_flight(token), delivered))
 
-    assert await delivery.open_link(FakeBot(), 10, 10, token, on_sent=record) is Delivery.SENT
-    assert seen == [None]
+    assert await delivery.open_link(FakeBot(), 10, 10, token, on_opened=record) is Delivery.SENT
+    assert seen == [(False, True)]
+    assert (await stored_content(db, token))["file_id"] is None
+
+
+async def test_a_failed_wipe_still_counts_as_delivered_and_is_cleaned_up_later(
+    links, link_repo, delivery, db, monkeypatch, caplog
+):
+    token = await links.create(1, SECRET, LinkMode.ONCE)
+
+    async def broken_wipe(token):
+        raise RuntimeError("disk I/O error")
+
+    monkeypatch.setattr(link_repo, "wipe", broken_wipe)
+    assert await delivery.open_link(FakeBot(), 10, 10, token) is Delivery.SENT
+    assert not links.is_in_flight(token)
+    assert any("housekeeping will wipe it" in r.getMessage() for r in caplog.records)
+
+    monkeypatch.undo()
+    assert await delivery.open_link(FakeBot(), 11, 11, token) is Delivery.USED
+    await links.wipe_interrupted(grace=0)
+    assert (await stored_content(db, token))["file_id"] is None
+
+
+async def test_an_unsure_one_time_delivery_is_reported_to_the_owner(links, delivery):
+    token = await links.create(1, SECRET, LinkMode.ONCE)
+    seen = []
+
+    def record(link, delivered):
+        seen.append(delivered)
+
+    error = NetworkError("Bad Gateway")
+    result = await delivery.open_link(FakeBot(error), 10, 10, token, on_opened=record)
+    assert result is Delivery.ONCE_FAILED
+    assert seen == [False]

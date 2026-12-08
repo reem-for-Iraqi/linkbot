@@ -15,6 +15,8 @@ VIEW_PATTERN = r"^v:\d+:\d+:"
 PREVIEW_PATTERN = r"^p:\d+:\d+:"
 REMOVE_PATTERN = r"^d:\d+:"
 DISABLE_PATTERN = r"^disable:"
+MUTE_PATTERN = r"^mute:"
+NOTICES_PATTERN = r"^n:\d+:\d+:"
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +58,14 @@ def disable(token: str) -> str:
     return f"disable:{token}"
 
 
+def mute(token: str) -> str:
+    return f"mute:{token}"
+
+
+def toggle_notices(offset: int, position: int, token: str) -> str:
+    return f"n:{offset}:{position}:{token}"
+
+
 def parse_create(data: str | None) -> LinkMode | None:
     _, _, raw = (data or "").partition(":")
     try:
@@ -91,6 +101,10 @@ def parse_remove(data: str | None) -> tuple[int, str] | None:
 
 
 def parse_disable(data: str | None) -> str:
+    return (data or "").partition(":")[2]
+
+
+def parse_mute(data: str | None) -> str:
     return (data or "").partition(":")[2]
 
 

@@ -54,9 +54,24 @@ def test_list_row_marks_only_one_time_links():
 
 
 def test_open_notice_text():
-    permanent = texts.link_opened("Ali", ContentType.PHOTO, "2026-12-04 05:00", single_use=False)
-    once = texts.link_opened("Ali", ContentType.TEXT, "2026-12-04 05:00", single_use=True)
-    assert permanent.startswith("تم فتح الرابط من قِبل Ali")
+    def notice(kind, single_use, delivered=True):
+        return texts.link_opened("Ali", kind, "2026-12-04 05:00", "AbCdEfGh", single_use, delivered)
+
+    permanent = notice(ContentType.PHOTO, single_use=False)
+    once = notice(ContentType.TEXT, single_use=True)
+    unsure = notice(ContentType.TEXT, single_use=True, delivered=False)
+    assert permanent.startswith("تم فتح الرابط من قِبل \u2068Ali\u2069")
+    assert "النوع: صورة" in permanent
+    assert "الرمز: AbCd…" in permanent
+    assert "AbCdE" not in permanent
     assert "2026-12-04 05:00" in permanent
     assert texts.ONCE_CLOSED not in permanent
     assert once.endswith(texts.ONCE_CLOSED)
+    assert unsure.endswith(texts.ONCE_UNSURE)
+    assert texts.ONCE_CLOSED not in unsure
+
+
+def test_held_opens_summary_counts_in_arabic():
+    assert texts.opens_held(2).startswith("فُتحت روابطك مرتين بعد آخر إشعار")
+    assert texts.opens_held(5).startswith("فُتحت روابطك خمس مرات بعد")
+    assert texts.opens_held(15).startswith("فُتحت روابطك 15 مرة بعد")
