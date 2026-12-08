@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import os
 import sys
 
 from dotenv import find_dotenv, load_dotenv
@@ -9,6 +10,7 @@ from linkbot.config import ConfigError, Settings
 
 
 def main() -> None:
+    os.environ.setdefault("PTB_TIMEDELTA", "1")
     load_dotenv(find_dotenv(usecwd=True))
     try:
         settings = Settings.from_env()

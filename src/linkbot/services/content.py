@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from collections.abc import Sequence
+from datetime import timedelta
 from typing import Any, assert_never
 
 from telegram import Bot, Message, MessageEntity
@@ -29,7 +30,7 @@ def extract(message: Message) -> Content:
             ContentType.ANIMATION,
             animation.file_id,
             message,
-            duration=animation.duration,
+            duration=_seconds(animation.duration),
             width=animation.width,
             height=animation.height,
         )
@@ -42,7 +43,7 @@ def extract(message: Message) -> Content:
             ContentType.VIDEO,
             v.file_id,
             message,
-            duration=v.duration,
+            duration=_seconds(v.duration),
             width=v.width,
             height=v.height,
         )
@@ -52,20 +53,27 @@ def extract(message: Message) -> Content:
             ContentType.AUDIO,
             audio.file_id,
             message,
-            duration=audio.duration,
+            duration=_seconds(audio.duration),
             performer=audio.performer,
             title=audio.title,
         )
     if message.voice:
         return _media(
-            ContentType.VOICE, message.voice.file_id, message, duration=message.voice.duration
+            ContentType.VOICE,
+            message.voice.file_id,
+            message,
+            duration=_seconds(message.voice.duration),
         )
     if message.document:
         return _media(ContentType.DOCUMENT, message.document.file_id, message)
     if message.video_note:
         n = message.video_note
         return _media(
-            ContentType.VIDEO_NOTE, n.file_id, message, duration=n.duration, length=n.length
+            ContentType.VIDEO_NOTE,
+            n.file_id,
+            message,
+            duration=_seconds(n.duration),
+            length=n.length,
         )
     if message.sticker:
         return _media(ContentType.STICKER, message.sticker.file_id, message)
@@ -93,6 +101,12 @@ def _media(kind: ContentType, file_id: str, message: Message, **meta: Any) -> Co
         entities=_dump_entities(message.caption_entities) if caption else None,
         meta={k: v for k, v in meta.items() if v is not None},
     )
+
+
+def _seconds(value: int | timedelta | None) -> int | None:
+    if isinstance(value, timedelta):
+        return int(value.total_seconds())
+    return value
 
 
 def _telegram_length(text: str) -> int:
