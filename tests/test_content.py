@@ -2,7 +2,18 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
-from telegram import Animation, Chat, Document, Message, MessageEntity, PhotoSize
+from telegram import (
+    Animation,
+    Chat,
+    Document,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    LinkPreviewOptions,
+    Message,
+    MessageEntity,
+    PhotoSize,
+    Video,
+)
 from telegram.error import BadRequest, RetryAfter
 
 from linkbot.models import Content, ContentTooLong, ContentType, UnsupportedContent
@@ -23,13 +34,44 @@ def test_plain_text():
     assert content.entities is None
 
 
-def test_custom_emoji_entities_are_dropped():
+def test_custom_emoji_entities_are_kept():
     entities = (
         MessageEntity(MessageEntity.BOLD, 0, 2),
         MessageEntity(MessageEntity.CUSTOM_EMOJI, 3, 2, custom_emoji_id="1"),
     )
     content = extract(message(text="hi 🙂", entities=entities))
-    assert [e["type"] for e in content.entities] == ["bold"]
+    assert [e["type"] for e in content.entities] == ["bold", "custom_emoji"]
+
+
+def test_link_previews_and_link_buttons_are_kept():
+    preview = LinkPreviewOptions(url="https://example.com", prefer_large_media=True)
+    markup = InlineKeyboardMarkup(
+        [
+            [InlineKeyboardButton("site", url="https://example.com")],
+            [InlineKeyboardButton("vote", callback_data="v1")],
+            [
+                InlineKeyboardButton("a", url="https://a.example"),
+                InlineKeyboardButton("b", callback_data="b"),
+            ],
+        ]
+    )
+    content = extract(
+        message(text="read https://example.com", link_preview_options=preview, reply_markup=markup)
+    )
+    assert content.meta["preview"] == {"url": "https://example.com", "prefer_large_media": True}
+    assert content.meta["buttons"] == [
+        [{"text": "site", "url": "https://example.com"}],
+        [{"text": "a", "url": "https://a.example"}],
+    ]
+    assert "buttons" not in extract(message(text="plain")).meta
+
+
+def test_video_cover_and_start_are_kept():
+    covers = (PhotoSize("small", "s", 90, 90), PhotoSize("big", "b", 1280, 720))
+    video = Video("vid", "uv", 1280, 720, 30, cover=covers, start_timestamp=12)
+    content = extract(message(video=video))
+    assert content.meta["cover"] == "big"
+    assert content.meta["start_timestamp"] == 12
 
 
 def test_largest_photo_wins():
@@ -274,3 +316,57 @@ def test_caption_length_is_measured_like_telegram():
         extract(message(photo=photo, caption="😀" * 600))
     assert exc.value.actual == 1200
     assert extract(message(photo=photo, caption="😀" * 512)).text == "😀" * 512
+
+
+async def test_previews_and_link_buttons_are_sent_back(sender):
+    bot = FakeBot()
+    content = Content(
+        kind=ContentType.TEXT,
+        text="read https://example.com",
+        meta={
+            "preview": {"is_disabled": True},
+            "buttons": [[{"text": "site", "url": "https://example.com"}]],
+        },
+    )
+    await sender.send(bot, 1, content)
+    [call] = bot.calls
+    assert call["link_preview_options"] == LinkPreviewOptions(is_disabled=True)
+    assert call["reply_markup"] == InlineKeyboardMarkup(
+        [[InlineKeyboardButton("site", url="https://example.com")]]
+    )
+
+
+async def test_rejected_custom_emoji_are_dropped_before_the_rest(sender):
+    bot = FakeBot(
+        BadRequest("Can't parse entities: custom emoji not allowed"),
+        BadRequest("Can't parse entities: still bad"),
+    )
+    content = Content(
+        kind=ContentType.TEXT,
+        text="hi 🙂",
+        entities=[
+            {"type": "bold", "offset": 0, "length": 2},
+            {"type": "custom_emoji", "offset": 3, "length": 2, "custom_emoji_id": "1"},
+        ],
+    )
+    await sender.send(bot, 1, content)
+    assert [len(c["entities"] or []) for c in bot.calls] == [2, 1, 0]
+
+
+async def test_a_video_keeps_its_cover(sender):
+    calls = []
+
+    class VideoBot:
+        async def send_video(self, **kwargs):
+            assert_real_call("send_video", kwargs)
+            calls.append(kwargs)
+            return message(text="sent")
+
+    content = Content(
+        kind=ContentType.VIDEO,
+        file_id="vid",
+        meta={"duration": 30, "cover": "big", "start_timestamp": 12},
+    )
+    await sender.send(VideoBot(), 1, content)
+    assert calls[0]["cover"] == "big"
+    assert calls[0]["start_timestamp"] == 12

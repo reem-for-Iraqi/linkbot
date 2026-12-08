@@ -1,3 +1,4 @@
+import os
 import sqlite3
 
 import pytest
@@ -5,6 +6,8 @@ import pytest
 from linkbot.config import Settings
 from linkbot.storage import Database, LinkRepository, PendingRepository, SessionRepository
 from tests.fakes import TEST_TOKEN, FakeJobQueue
+
+os.environ["PTB_TIMEDELTA"] = "1"
 
 
 @pytest.fixture

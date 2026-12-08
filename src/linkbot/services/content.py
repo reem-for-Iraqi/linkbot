@@ -1,9 +1,17 @@
 import asyncio
 import logging
 from collections.abc import Sequence
+from datetime import timedelta
 from typing import Any, assert_never
 
-from telegram import Bot, Message, MessageEntity
+from telegram import (
+    Bot,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    LinkPreviewOptions,
+    Message,
+    MessageEntity,
+)
 from telegram.error import BadRequest, RetryAfter
 
 from linkbot.config import Settings
@@ -23,13 +31,21 @@ MAX_CAPTION_LENGTH = 1024
 
 
 def extract(message: Message) -> Content:
+    content = _extract(message)
+    buttons = _link_buttons(message.reply_markup)
+    if buttons:
+        content.meta["buttons"] = buttons
+    return content
+
+
+def _extract(message: Message) -> Content:
     if message.animation:
         animation = message.animation
         return _media(
             ContentType.ANIMATION,
             animation.file_id,
             message,
-            duration=animation.duration,
+            duration=_seconds(animation.duration),
             width=animation.width,
             height=animation.height,
         )
@@ -38,13 +54,16 @@ def extract(message: Message) -> Content:
         return _media(ContentType.PHOTO, largest.file_id, message)
     if message.video:
         v = message.video
+        cover = max(v.cover, key=lambda p: p.width * p.height) if v.cover else None
         return _media(
             ContentType.VIDEO,
             v.file_id,
             message,
-            duration=v.duration,
+            duration=_seconds(v.duration),
             width=v.width,
             height=v.height,
+            cover=cover.file_id if cover else None,
+            start_timestamp=_seconds(v.start_timestamp),
         )
     if message.audio:
         audio = message.audio
@@ -52,28 +71,37 @@ def extract(message: Message) -> Content:
             ContentType.AUDIO,
             audio.file_id,
             message,
-            duration=audio.duration,
+            duration=_seconds(audio.duration),
             performer=audio.performer,
             title=audio.title,
         )
     if message.voice:
         return _media(
-            ContentType.VOICE, message.voice.file_id, message, duration=message.voice.duration
+            ContentType.VOICE,
+            message.voice.file_id,
+            message,
+            duration=_seconds(message.voice.duration),
         )
     if message.document:
         return _media(ContentType.DOCUMENT, message.document.file_id, message)
     if message.video_note:
         n = message.video_note
         return _media(
-            ContentType.VIDEO_NOTE, n.file_id, message, duration=n.duration, length=n.length
+            ContentType.VIDEO_NOTE,
+            n.file_id,
+            message,
+            duration=_seconds(n.duration),
+            length=n.length,
         )
     if message.sticker:
         return _media(ContentType.STICKER, message.sticker.file_id, message)
     if message.text:
+        preview = message.link_preview_options
         return Content(
             kind=ContentType.TEXT,
             text=message.text,
             entities=_dump_entities(message.entities),
+            meta={"preview": preview.to_dict()} if preview else {},
         )
     raise UnsupportedContent
 
@@ -95,13 +123,31 @@ def _media(kind: ContentType, file_id: str, message: Message, **meta: Any) -> Co
     )
 
 
+def _seconds(value: int | timedelta | None) -> int | None:
+    if isinstance(value, timedelta):
+        return int(value.total_seconds())
+    return value
+
+
 def _telegram_length(text: str) -> int:
     return len(text.encode("utf-16-le")) // 2
 
 
+def _link_buttons(markup: InlineKeyboardMarkup | None) -> list[list[dict[str, str]]]:
+    if markup is None:
+        return []
+    rows = (
+        [{"text": b.text, "url": b.url} for b in row if b.url] for row in markup.inline_keyboard
+    )
+    return [row for row in rows if row]
+
+
 def _dump_entities(entities: Sequence[MessageEntity]) -> list[dict[str, Any]] | None:
-    kept = [e.to_dict() for e in entities if e.type != MessageEntity.CUSTOM_EMOJI]
-    return kept or None
+    return [e.to_dict() for e in entities] or None
+
+
+def _without_custom_emoji(entities: list[MessageEntity]) -> list[MessageEntity] | None:
+    return [e for e in entities if e.type != MessageEntity.CUSTOM_EMOJI] or None
 
 
 def _load_entities(raw: list[dict[str, Any]] | None, bot: Bot) -> list[MessageEntity] | None:
@@ -138,8 +184,13 @@ class ContentSender:
             except BadRequest as exc:
                 if not entities or "entit" not in str(exc).lower():
                     raise
-                log.warning("telegram rejected stored entities, resending unformatted")
-                entities = None
+                plain = _without_custom_emoji(entities)
+                if plain != entities and plain is not None:
+                    log.warning("telegram rejected custom emoji, resending without them")
+                    entities = plain
+                else:
+                    log.warning("telegram rejected stored entities, resending unformatted")
+                    entities = None
 
     async def _dispatch(
         self,
@@ -149,19 +200,29 @@ class ContentSender:
         entities: list[MessageEntity] | None,
         protected: bool,
     ) -> Message:
+        meta = content.meta
         base: dict[str, Any] = {"chat_id": chat_id, "protect_content": protected}
+        if meta.get("buttons"):
+            base["reply_markup"] = InlineKeyboardMarkup(
+                [[InlineKeyboardButton(**button) for button in row] for row in meta["buttons"]]
+            )
         kind = content.kind
 
         if kind is ContentType.TEXT:
             if not content.text:
                 raise UnsupportedContent(kind)
-            return await bot.send_message(text=content.text, entities=entities, **base)
+            preview = meta.get("preview")
+            return await bot.send_message(
+                text=content.text,
+                entities=entities,
+                link_preview_options=LinkPreviewOptions(**preview) if preview else None,
+                **base,
+            )
 
         if not content.file_id:
             raise UnsupportedContent(kind)
 
         file_id = content.file_id
-        meta = content.meta
         captioned: dict[str, Any] = {
             **base,
             "caption": content.text,
@@ -184,6 +245,8 @@ class ContentSender:
                     duration=meta.get("duration"),
                     width=meta.get("width"),
                     height=meta.get("height"),
+                    cover=meta.get("cover"),
+                    start_timestamp=meta.get("start_timestamp"),
                 )
             case ContentType.ANIMATION:
                 return await bot.send_animation(
