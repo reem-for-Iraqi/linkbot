@@ -12,7 +12,7 @@ os.environ["PTB_TIMEDELTA"] = "1"
 
 @pytest.fixture
 def settings() -> Settings:
-    return Settings(bot_token=TEST_TOKEN, sweep_pause=0)
+    return Settings(bot_token=TEST_TOKEN, sweep_pause=0, album_wait=0.05)
 
 
 @pytest.fixture

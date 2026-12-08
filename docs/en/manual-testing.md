@@ -63,7 +63,10 @@ The quoted texts below are what the bot shows, in Arabic, with a translation in 
 
 ## Edge cases
 
-- [ ] Send a photo album while creating: one link for one of the photos, and the rest of the album is deleted from the chat.
+- [ ] Send an album of three photos while creating: the bot says "تم حفظ الألبوم (3 عناصر)" (album saved, 3 items), and all three are deleted from the chat.
+- [ ] Open it from the second account: the three photos arrive as one album, in the same order, and all are deleted after about five seconds.
+- [ ] Repeat with an album of photos and videos, an album forwarded from a channel, and a live photo.
+- [ ] Send an album where one photo has a caption over 1024 characters: the bot names the item, and nothing is deleted from the chat.
 - [ ] Send a location or a contact while creating: "لا أستطيع تخزين هذا النوع" (I can't store this type), and the bot is still waiting for content.
 - [ ] Open any link 11 times within a minute: the "please wait" message appears.
 - [ ] `/disable` with a full link: "تم تعطيل الرابط" (link disabled).

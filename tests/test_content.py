@@ -4,11 +4,15 @@ from datetime import UTC, datetime
 import pytest
 from telegram import (
     Animation,
+    Audio,
     Chat,
     Document,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
+    InputMediaLivePhoto,
+    InputMediaPhoto,
     LinkPreviewOptions,
+    LivePhoto,
     Message,
     MessageEntity,
     PhotoSize,
@@ -17,7 +21,7 @@ from telegram import (
 from telegram.error import BadRequest, RetryAfter
 
 from linkbot.models import Content, ContentTooLong, ContentType, UnsupportedContent
-from linkbot.services.content import ContentSender, extract
+from linkbot.services.content import ContentSender, album_items, extract, extract_album
 from tests.fakes import assert_real_call
 
 CHAT = Chat(1, Chat.PRIVATE)
@@ -370,3 +374,155 @@ async def test_a_video_keeps_its_cover(sender):
     await sender.send(VideoBot(), 1, content)
     assert calls[0]["cover"] == "big"
     assert calls[0]["start_timestamp"] == 12
+
+
+def album_message(message_id: int, **kwargs) -> Message:
+    return Message(
+        message_id, datetime.now(UTC), Chat(1, Chat.PRIVATE), media_group_id="g", **kwargs
+    )
+
+
+def photo(file_id: str) -> tuple[PhotoSize, ...]:
+    return (PhotoSize(file_id, f"u{file_id}", 800, 600),)
+
+
+def test_an_album_keeps_every_item_in_order():
+    bold = (MessageEntity(MessageEntity.BOLD, 0, 3),)
+    messages = [
+        album_message(1, photo=photo("p1"), caption="one", caption_entities=bold),
+        album_message(2, video=Video("v1", "uv", 640, 480, 9), has_media_spoiler=True),
+        album_message(3, photo=photo("p2")),
+    ]
+    content = extract_album(messages)
+    assert content.kind is ContentType.ALBUM
+    items = album_items(content)
+    assert [(i.kind, i.file_id) for i in items] == [
+        (ContentType.PHOTO, "p1"),
+        (ContentType.VIDEO, "v1"),
+        (ContentType.PHOTO, "p2"),
+    ]
+    assert items[0].text == "one" and items[0].entities[0]["type"] == "bold"
+    assert items[1].meta["has_spoiler"] is True
+
+
+def test_a_single_item_is_not_an_album():
+    content = extract_album([album_message(1, photo=photo("p1"))])
+    assert content.kind is ContentType.PHOTO
+
+
+def test_a_long_caption_names_its_item():
+    messages = [
+        album_message(1, photo=photo("p1")),
+        album_message(2, photo=photo("p2"), caption="x" * 1100),
+    ]
+    with pytest.raises(ContentTooLong) as error:
+        extract_album(messages)
+    assert error.value.item == 2
+
+
+def test_items_that_cannot_share_an_album_are_refused():
+    messages = [
+        album_message(1, photo=photo("p1")),
+        album_message(2, animation=Animation("a", "ua", 1, 1, 1)),
+    ]
+    with pytest.raises(UnsupportedContent):
+        extract_album(messages)
+
+
+def test_a_damaged_album_is_refused():
+    with pytest.raises(UnsupportedContent):
+        album_items(Content(kind=ContentType.ALBUM, meta={"items": [{"kind": "photo"}]}))
+    with pytest.raises(UnsupportedContent):
+        album_items(Content(kind=ContentType.ALBUM))
+
+
+def test_a_live_photo_keeps_its_still():
+    live = LivePhoto("live", "ulive", 1080, 1920, 3, photo=photo("still"))
+    content = extract(message(live_photo=live, caption="hi"))
+    assert content.kind is ContentType.LIVE_PHOTO
+    assert content.file_id == "live"
+    assert content.meta["photo"] == "still"
+
+
+class AlbumBot:
+    def __init__(self, *errors: Exception) -> None:
+        self.errors = list(errors)
+        self.calls: list[dict] = []
+
+    async def send_media_group(self, **kwargs):
+        assert_real_call("send_media_group", kwargs)
+        self.calls.append(kwargs)
+        if self.errors:
+            raise self.errors.pop(0)
+        return tuple(message(text=str(n)) for n, _ in enumerate(kwargs["media"]))
+
+    async def send_live_photo(self, **kwargs):
+        assert_real_call("send_live_photo", kwargs)
+        self.calls.append(kwargs)
+        return message(text="live")
+
+
+async def test_an_album_is_sent_as_one_group(sender):
+    content = extract_album(
+        [
+            album_message(
+                1,
+                photo=photo("p1"),
+                caption="hey 🙂",
+                caption_entities=(
+                    MessageEntity(MessageEntity.CUSTOM_EMOJI, 4, 2, custom_emoji_id="9"),
+                ),
+            ),
+            album_message(2, live_photo=LivePhoto("lv", "ulv", 1, 1, 2, photo=photo("st"))),
+        ]
+    )
+    bot = AlbumBot(BadRequest("Can't parse entities: custom emoji not allowed"))
+    sent = await sender.send(bot, 1, content, protected=True)
+
+    assert len(sent) == 2
+    first, retry = bot.calls
+    assert first["protect_content"] is True
+    assert isinstance(retry["media"][0], InputMediaPhoto)
+    assert retry["media"][0].caption_entities in (None, ())
+    assert isinstance(retry["media"][1], InputMediaLivePhoto)
+    assert retry["media"][1].photo == "st"
+
+
+async def test_a_live_photo_is_sent_with_its_still(sender):
+    bot = AlbumBot()
+    content = Content(kind=ContentType.LIVE_PHOTO, file_id="lv", meta={"photo": "st"})
+    await sender.send(bot, 1, content)
+    assert bot.calls[0]["live_photo"] == "lv"
+    assert bot.calls[0]["photo"] == "st"
+
+
+async def test_document_and_audio_albums(sender):
+    bot = AlbumBot()
+    documents = extract_album(
+        [
+            album_message(1, document=Document("d1", "ud1")),
+            album_message(2, document=Document("d2", "ud2"), caption="notes"),
+        ]
+    )
+    audio = extract_album(
+        [
+            album_message(1, audio=Audio("a1", "ua1", 60, title="one")),
+            album_message(2, audio=Audio("a2", "ua2", 90, performer="me")),
+        ]
+    )
+    await sender.send(bot, 1, documents)
+    await sender.send(bot, 1, audio)
+    assert [type(m).__name__ for m in bot.calls[0]["media"]] == ["InputMediaDocument"] * 2
+    assert [m.title for m in bot.calls[1]["media"]] == ["one", None]
+
+
+def test_a_live_photo_without_a_still_is_refused():
+    with pytest.raises(UnsupportedContent):
+        extract(message(live_photo=LivePhoto("live", "ulive", 1, 1, 3)))
+
+
+async def test_entity_errors_without_entities_are_not_retried(sender):
+    bot = FakeBot(BadRequest("Can't parse entities: odd"))
+    with pytest.raises(BadRequest):
+        await sender.send(bot, 1, Content(kind=ContentType.TEXT, text="plain"))
+    assert len(bot.calls) == 1

@@ -66,7 +66,7 @@ def build_deps(settings: Settings, db: Database) -> Deps:
         sessions=sessions,
         throttle=throttle,
         panel=Panel(sessions),
-        albums=Albums(),
+        albums=Albums(quiet=settings.album_wait),
         notices=Notices(settings),
     )
 

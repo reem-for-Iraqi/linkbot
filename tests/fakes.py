@@ -102,6 +102,8 @@ class FakeTelegram(BaseRequest):
     def _result(self, name: str, params: dict[str, Any]) -> Any:
         if name == "getMe":
             return BOT_USER
+        if name == "sendMediaGroup":
+            return [self._result("sendPhoto", params) for _ in params["media"]]
         if name.startswith("send"):
             message = _message(next(self._message_ids), int(params["chat_id"]), BOT_USER)
             self.sent_ids.append(message["message_id"])

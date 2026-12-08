@@ -13,11 +13,14 @@ class ContentType(StrEnum):
     ANIMATION = "animation"
     VIDEO_NOTE = "video_note"
     STICKER = "sticker"
+    LIVE_PHOTO = "live_photo"
+    ALBUM = "album"
 
 
 CAPTIONABLE = frozenset(
     {
         ContentType.PHOTO,
+        ContentType.LIVE_PHOTO,
         ContentType.VIDEO,
         ContentType.AUDIO,
         ContentType.VOICE,
@@ -26,7 +29,20 @@ CAPTIONABLE = frozenset(
     }
 )
 
-SPOILERABLE = frozenset({ContentType.PHOTO, ContentType.VIDEO, ContentType.ANIMATION})
+SPOILERABLE = frozenset(
+    {ContentType.PHOTO, ContentType.VIDEO, ContentType.ANIMATION, ContentType.LIVE_PHOTO}
+)
+
+ALBUM_KINDS = frozenset(
+    {
+        ContentType.PHOTO,
+        ContentType.VIDEO,
+        ContentType.LIVE_PHOTO,
+        ContentType.DOCUMENT,
+        ContentType.AUDIO,
+    }
+)
+ALBUM_LIMIT = 10
 
 
 class LinkMode(StrEnum):
@@ -105,8 +121,9 @@ class UnsupportedContent(Exception):
 
 
 class ContentTooLong(Exception):
-    def __init__(self, field: str, limit: int, actual: int) -> None:
+    def __init__(self, field: str, limit: int, actual: int, item: int | None = None) -> None:
         super().__init__(f"{field} is {actual} characters, limit is {limit}")
         self.field = field
         self.limit = limit
         self.actual = actual
+        self.item = item

@@ -48,6 +48,7 @@ A value of `0` for the link, delivery and notice limits means no limit.
 | `NOTICE_LIMIT` | `20` | 0 to 10000 | How many open notices an owner gets within the window. Opens beyond that are summed up in one message at the end of the window |
 | `NOTICE_WINDOW` | `60` | 1 to 86400 | Window length in seconds |
 | `AWAITING_TIMEOUT` | `3600` | 60 to 604800 | Seconds after the last interaction before the bot stops waiting for content after "create link" |
+| `ALBUM_WAIT` | `1` | 0.01 to 10 | Seconds with no new item before an album is considered complete |
 | `TOKEN_BYTES` | `16` | 16 to 32 | Length of the random token in bytes |
 | `LINKS_PAGE_SIZE` | `8` | 1 to 20 | Links per page |
 

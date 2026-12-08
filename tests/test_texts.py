@@ -121,3 +121,18 @@ def test_held_opens_summary_counts_in_arabic():
     assert texts.opens_held(2).startswith("فُتحت روابطك مرتين بعد آخر إشعار")
     assert texts.opens_held(5).startswith("فُتحت روابطك خمس مرات بعد")
     assert texts.opens_held(15).startswith("فُتحت روابطك 15 مرة بعد")
+
+
+def test_album_labels():
+    album = Content(kind=ContentType.ALBUM, meta={"items": [{}, {}, {}]})
+    pair = Content(kind=ContentType.ALBUM, meta={"items": [{}, {}]})
+    assert texts.content_label(album) == "ألبوم (3 عناصر)"
+    assert texts.content_label(pair) == "ألبوم (عنصران)"
+    assert texts.saved(album) == "تم حفظ الألبوم (3 عناصر)."
+    assert texts.saved(Content(kind=ContentType.PHOTO)) == texts.SAVED
+    assert texts.content_label(Content(kind=ContentType.LIVE_PHOTO)) == "صورة حية"
+
+
+def test_too_long_names_the_album_item():
+    text = texts.too_long(ContentTooLong("caption", 1024, 1100, item=2))
+    assert "التعليق في العنصر 2" in text
