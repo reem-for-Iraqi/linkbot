@@ -24,18 +24,22 @@ class Delivery(StrEnum):
     USED = "used"
     TRY_AGAIN = "try_again"
     ONCE_FAILED = "once_failed"
+    OPENING = "opening"
+    NO_VOICE = "no_voice"
 
 
 class _Send(StrEnum):
     SENT = "sent"
     BLOCKED = "blocked"
+    NO_VOICE = "no_voice"
     BUSY = "busy"
     UNREACHABLE = "unreachable"
     BROKEN = "broken"
     UNCERTAIN = "uncertain"
 
 
-NOT_SENT = frozenset({_Send.BLOCKED, _Send.BUSY, _Send.UNREACHABLE})
+NOT_SENT = frozenset({_Send.BLOCKED, _Send.NO_VOICE, _Send.BUSY, _Send.UNREACHABLE})
+REFUSED = {_Send.BLOCKED: Delivery.BLOCKED, _Send.NO_VOICE: Delivery.NO_VOICE}
 ANNOUNCED = frozenset({Delivery.SENT, Delivery.ONCE_FAILED})
 
 OnOpened = Callable[[Link, bool], None]
@@ -68,26 +72,34 @@ class DeliveryService:
 
         link = await self._links.resolve(token)
         if link is None:
-            return await self._missing(token)
+            return await self._missing(token, user_id)
         if link.single_use:
-            result = await self._open_once(bot, chat_id, link)
+            result = await self._open_once(bot, chat_id, user_id, link)
         else:
             result = await self._open_permanent(bot, chat_id, link)
 
+        if result is Delivery.SENT and user_id != link.owner_id:
+            await self._count_open(link.token)
         if on_opened is not None and result in ANNOUNCED:
             on_opened(link, result is Delivery.SENT)
         return result
 
-    async def preview(self, bot: Bot, chat_id: int, link: Link) -> bool:
+    async def _count_open(self, token: str) -> None:
+        try:
+            await self._links.record_open(token)
+        except Exception:
+            log.exception("could not count an open of %s", tokens.redact(token))
+
+    async def preview(self, bot: Bot, chat_id: int, link: Link) -> Delivery:
         if not self._throttle.allow(link.owner_id):
-            return False
+            return Delivery.THROTTLED
         result, _ = await self._send(bot, chat_id, link)
-        return result is _Send.SENT
+        return Delivery.SENT if result is _Send.SENT else Delivery.UNAVAILABLE
 
     async def _open_permanent(self, bot: Bot, chat_id: int, link: Link) -> Delivery:
         result, message_id = await self._send(bot, chat_id, link)
-        if result is _Send.BLOCKED:
-            return Delivery.BLOCKED
+        if result in REFUSED:
+            return REFUSED[result]
         if result is _Send.BROKEN:
             return Delivery.UNAVAILABLE
         if message_id is None:
@@ -101,10 +113,10 @@ class DeliveryService:
             await self._deletion.schedule(chat_id, message_id, delay=0)
         return Delivery.SENT
 
-    async def _open_once(self, bot: Bot, chat_id: int, link: Link) -> Delivery:
-        claim = await self._links.claim(link.token)
+    async def _open_once(self, bot: Bot, chat_id: int, user_id: int, link: Link) -> Delivery:
+        claim = await self._links.claim(link.token, user_id)
         if claim is None:
-            return await self._missing(link.token)
+            return await self._missing(link.token, user_id)
 
         result = _Send.UNCERTAIN
         try:
@@ -115,7 +127,7 @@ class DeliveryService:
         label = tokens.redact(link.token)
         if released:
             log.info("one-time link %s was not delivered (%s) and stays valid", label, result)
-            return Delivery.BLOCKED if result is _Send.BLOCKED else Delivery.TRY_AGAIN
+            return REFUSED.get(result, Delivery.TRY_AGAIN)
         log.info("one-time link %s consumed (%s)", label, result)
         if result is _Send.SENT:
             return Delivery.SENT
@@ -123,9 +135,10 @@ class DeliveryService:
             return Delivery.UNAVAILABLE
         return Delivery.ONCE_FAILED
 
-    async def _missing(self, token: str) -> Delivery:
-        if self._links.is_in_flight(token):
-            return Delivery.TRY_AGAIN
+    async def _missing(self, token: str, user_id: int) -> Delivery:
+        claimer = self._links.claimed_by(token)
+        if claimer is not None:
+            return Delivery.OPENING if claimer == user_id else Delivery.TRY_AGAIN
         if await self._links.was_consumed(token):
             return Delivery.USED
         return Delivery.UNAVAILABLE
@@ -144,6 +157,9 @@ class DeliveryService:
             log.error("link %s has an unusable content type", label)
             return _Send.BROKEN, None
         except BadRequest as exc:
+            if "voice_messages_forbidden" in str(exc).lower():
+                log.info("%s does not accept voice or video messages", chat_id)
+                return _Send.NO_VOICE, None
             log.error("telegram rejected the content of link %s: %s", label, exc)
             return _Send.BROKEN, None
         except NetworkError as exc:

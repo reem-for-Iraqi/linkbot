@@ -72,7 +72,7 @@ docker compose logs -f
 
 The database lives in a volume called `linkbot-data`, so it survives rebuilding the image. Inside the container the bot runs as an unprivileged user with uid 10001, not root. The database path `/data/bot.db` is set in the image and in `compose.yaml`, and it takes precedence over any `DB_PATH` in `.env`.
 
-The image is built in two stages. The first builds the package with hash-pinned build tools; the second contains only the runtime dependencies and the package itself. The base image is pinned by digest (`python:3.12-slim@sha256:...`), and Dependabot proposes updates weekly.
+The image is built in two stages. The first builds the package with hash-pinned build tools; the second contains only the runtime dependencies and the package itself. The base image is pinned by digest (`python:3.15-slim@sha256:...`), and Dependabot proposes updates weekly.
 
 `compose.yaml` runs the container with a read-only filesystem except for `/data` and `/tmp`, drops every Linux capability (`cap_drop: ALL`), and blocks privilege escalation (`no-new-privileges`). The stop timeout is three minutes so that any delivery in progress can finish.
 

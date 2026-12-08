@@ -7,6 +7,7 @@ name = "linkbot"
 dynamic = ["version"]
 description = "Telegram bot that turns a message into a permanent or one-time link whose copies delete themselves"
 readme = "README.md"
+authors = [{ name = "Iraqi" }]
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"

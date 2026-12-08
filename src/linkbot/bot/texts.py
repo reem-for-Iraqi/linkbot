@@ -1,4 +1,6 @@
-from linkbot.models import ContentTooLong, ContentType, Draft, LinkMode
+from html import escape
+
+from linkbot.models import ContentTooLong, ContentType, Link, LinkMode, LinkSummary
 from linkbot.services.links import DisableResult, QuotaProblem
 
 COMMANDS = (
@@ -29,6 +31,8 @@ BUTTON_OPEN_CHAT = "فتح المحادثة"
 BUTTON_CLOSE = "إغلاق"
 BUTTON_MUTE = "كتم إشعارات الرابط"
 BUTTON_UNMUTE = "تفعيل الإشعارات"
+BUTTON_FINISH = "إنشاء"
+BUTTON_CONFIRM_DISABLE = "نعم، عطّله"
 
 DEVELOPER_LINKS = (
     ("عبق الحياة", "https://t.me/Rio_Ayham"),
@@ -57,6 +61,14 @@ NOT_AVAILABLE = "هذا المحتوى غير متاح."
 ALREADY_USED = "هذا الرابط استُخدم مسبقًا."
 TRY_AGAIN = "تعذّر إرسال المحتوى الآن. حاول مرة أخرى بعد قليل."
 PREVIEW_FAILED = "تعذّرت المعاينة"
+PREVIEW_SLOW = "انتظر قليلًا ثم جرّب المعاينة مرة أخرى"
+NO_VOICE = (
+    "حسابك لا يستقبل الرسائل الصوتية ورسائل الفيديو من هذا البوت. اسمح بها من إعدادات "
+    "الخصوصية في تيليجرام، ثم افتح الرابط مرة أخرى."
+)
+STALE_OPEN = "كان البوت متوقفًا حين فتحت الرابط، فلم أرسل المحتوى. افتح الرابط مرة أخرى الآن."
+CREATE_FIRST = "لإنشاء رابط اضغط «إنشاء رابط» واختر نوعه أولًا، ثم أرسل المحتوى."
+WAIT_EXPIRED = "انتهت مهلة انتظار المحتوى فلم أنشئ رابطًا. اضغط «إنشاء رابط» من جديد."
 ONCE_FAILED = (
     "حدث خلل أثناء إرسال المحتوى، وقد لا يكون وصلك. هذا الرابط كان لمرة واحدة فلم يعد "
     "صالحًا، فإن لم يصلك المحتوى اطلب رابطًا جديدًا من صاحبه."
@@ -132,8 +144,16 @@ ONCE_UNSURE = (
 )
 MUTED = "لن تصلك إشعارات هذا الرابط"
 UNMUTED = "ستصلك إشعارات هذا الرابط"
-LOCKED = "لن يستطيع أحد حفظ محتوى هذا الرابط أو توجيهه"
-UNLOCKED = "أصبح حفظ محتوى هذا الرابط وتوجيهه مسموحًا"
+SAVED = "تم حفظ المحتوى."
+ASK_NAME = "أرسل اسمًا للرابط لتمييزه (اختياري)، أو اضغط «إنشاء» لعرض الرابط."
+NAME_NOT_TEXT = "الاسم يجب أن يكون نصًا."
+ALBUM_NOTE = "هذه مجموعة وسائط، فأنشأت الرابط لعنصر واحد منها فقط."
+EXTRA_IGNORED = "وصلني أكثر من رسالة، فأنشأت الرابط للأولى فقط، والبقية لم تُضف إليه."
+CONFIRM_DISABLE = (
+    "سيتوقف الرابط عن العمل ويُحذف محتواه من البوت نهائيًا، ولا يمكن التراجع عن ذلك. هل تريد تعطيله؟"
+)
+LOCKED = "سيُمنع حفظ النسخ القادمة من هذا الرابط وتوجيهها"
+UNLOCKED = "سيُسمح بحفظ النسخ القادمة من هذا الرابط وتوجيهها"
 
 _FIELD_NAMES = {"caption": "التعليق"}
 
@@ -176,7 +196,7 @@ def awaiting(mode: LinkMode) -> str:
 
 def welcome(delete_after: float) -> str:
     return (
-        "أرسل أي محتوى واحصل على رابط له، دائم أو لمرة واحدة.\n"
+        "اضغط «إنشاء رابط» ثم أرسل أي محتوى لتحصل على رابط له، دائم أو لمرة واحدة.\n"
         f"كل من يفتح الرابط يستلم نسخة تُحذف بعد {duration(delete_after)}.\n\n"
         "اختر من الأزرار بالأسفل."
     )
@@ -190,13 +210,15 @@ def help_text(delete_after: float) -> str:
     )
     return "\n\n".join(
         (
-            "اضغط «إنشاء رابط» واختر نوعه، ثم أرسل رسالة واحدة تحمل المحتوى.",
+            "اضغط «إنشاء رابط» واختر نوعه، ثم أرسل رسالة واحدة تحمل المحتوى، وسمِّ الرابط إن أردت.",
             "الرابط الدائم: في كل مرة يفتحه أحد يستلم نسخته الخاصة، وأحذف تلك "
             f"النسخة بعد {duration(delete_after)} تقريبًا.",
             "الرابط لمرة واحدة: أول ضغطة عليه تعطّله فورًا، حتى لو كانت منك، ثم أرسل "
             "المحتوى وأمسحه من عندي. من يضغط بعدها يعرف أن الرابط استُخدم.",
             saving,
             "زر «روابطي» يعرض روابطك النشطة، ويتيح معاينة أي رابط أو تعطيله في أي وقت.",
+            "حين يفتح أحد روابطك يصلك إشعار باسمه، ويمكنك كتم إشعارات أي رابط دائم من "
+            "الإشعار نفسه أو من «روابطي».",
             "أحذف رسالتك بعد حفظ محتواها لتبقى المحادثة نظيفة.",
             "الأمر /forget يحذف كل روابطك ومحتواها من البوت نهائيًا.",
         )
@@ -206,8 +228,8 @@ def help_text(delete_after: float) -> str:
 def too_long(error: ContentTooLong) -> str:
     name = _FIELD_NAMES.get(error.field, error.field)
     return (
-        f"طول {name} {error.actual} حرفًا، وتيليجرام لا يسمح لي بإرسال أكثر "
-        f"من {error.limit} حرفًا. اختصره وأعد المحاولة."
+        f"عدد أحرف {name} {error.actual}، والحد الذي يسمح به تيليجرام {error.limit}. "
+        "اختصره وأعد المحاولة."
     )
 
 
@@ -216,21 +238,24 @@ def lock_button(protected: bool) -> str:
 
 
 def protection_line(protected: bool) -> str:
-    return f"الحفظ والتوجيه: {'مقفول' if protected else 'مسموح'}"
+    return f"الحفظ والتوجيه: {'مُقفل' if protected else 'مسموح'}"
 
 
-def link_created(url: str, draft: Draft, from_album: bool) -> str:
-    if draft.mode == LinkMode.ONCE:
+def name_too_long(limit: int) -> str:
+    return f"الاسم أطول من {limit} حرفًا."
+
+
+def link_created(url: str, link: Link) -> str:
+    if link.single_use:
         text = (
             f"تم إنشاء رابط لمرة واحدة:\n\n<code>{url}</code>\n\n"
             "لا تفتحه بنفسك، أول ضغطة عليه تستهلكه."
         )
     else:
         text = f"تم إنشاء الرابط:\n\n<code>{url}</code>"
-    text += f"\n\n{protection_line(draft.protected)}"
-    if from_album:
-        text += "\n\nهذه مجموعة وسائط، وقد أنشأت رابطًا للعنصر الأول فقط."
-    return text
+    lines = [f"الاسم: {escape(link.name)}"] if link.name else []
+    lines.append(protection_line(link.protected))
+    return "\n\n".join([text, "\n".join(lines)])
 
 
 def type_label(kind: ContentType) -> str:
@@ -249,49 +274,48 @@ def links_header(total: int) -> str:
     return f"الروابط النشطة: {total}"
 
 
-def links_row(number: int, kind: ContentType, mode: LinkMode, created: str) -> str:
-    label = type_label(kind)
-    if mode == LinkMode.ONCE:
-        label += f"، {mode_label(mode)}"
-    return f"{number}. {label} — {created}"
+def links_row(number: int, item: LinkSummary, created: str) -> str:
+    parts = [item.name] if item.name else []
+    parts.append(type_label(item.kind))
+    if item.mode == LinkMode.ONCE:
+        parts.append(mode_label(item.mode))
+    return f"{number}. {'، '.join(parts)} — {created}"
 
 
-def link_detail(
-    number: int,
-    kind: ContentType,
-    mode: LinkMode,
-    created: str,
-    url: str,
-    protected: bool,
-    notified: bool | None,
-) -> str:
-    lines = [
-        link_button(number),
-        "",
-        f"النوع: {type_label(kind)}",
-        f"الصلاحية: {mode_label(mode)}",
-        f"التاريخ: {created}",
-        protection_line(protected),
+def list_button(number: int, item: LinkSummary) -> str:
+    return f"{link_button(number)} · {item.name or type_label(item.kind)}"
+
+
+def link_detail(number: int, link: Link, created: str, url: str, notified: bool | None) -> str:
+    lines = [link_button(number), ""]
+    if link.name:
+        lines.append(f"الاسم: {escape(link.name)}")
+    lines += [
+        f"النوع: {type_label(link.content.kind)}",
+        f"نوع الرابط: {mode_label(link.mode)}",
+        f"تاريخ الإنشاء: {created}",
     ]
+    if not link.single_use:
+        lines.append(f"مرات الفتح: {link.opens}")
+    lines.append(protection_line(link.protected))
     if notified is not None:
         lines.append(f"الإشعارات: {'مفعّلة' if notified else 'مكتومة'}")
     lines += ["", f"<code>{url}</code>"]
     return "\n".join(lines)
 
 
-def link_opened(
-    name: str, kind: ContentType, created: str, token: str, single_use: bool, delivered: bool
-) -> str:
+def link_opened(viewer: str, link: Link, created: str, delivered: bool) -> str:
+    which = f"الرابط: \u2068{link.name}\u2069" if link.name else f"الرمز: {link.token[:4]}…"
     lines = [
-        f"تم فتح الرابط من قِبل \u2068{name}\u2069",
+        f"تم فتح الرابط من قِبل \u2068{viewer}\u2069",
         "",
-        f"النوع: {type_label(kind)}",
-        f"الرمز: {token[:4]}…",
-        f"التاريخ: {created}",
+        which,
+        f"النوع: {type_label(link.content.kind)}",
+        f"تاريخ الإنشاء: {created}",
     ]
     if not delivered:
         lines += ["", ONCE_UNSURE]
-    elif single_use:
+    elif link.single_use:
         lines += ["", ONCE_CLOSED]
     return "\n".join(lines)
 

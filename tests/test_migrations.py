@@ -90,6 +90,15 @@ PRAGMA user_version = 9;
 """
 )
 
+V10 = (
+    V9.replace("PRAGMA user_version = 9;", "")
+    + """
+ALTER TABLE links ADD COLUMN protected INTEGER;
+ALTER TABLE sessions ADD COLUMN create_protected INTEGER;
+PRAGMA user_version = 10;
+"""
+)
+
 SAMPLE_ROWS = """
 INSERT INTO links (token, owner_id, content_type, text, created_at)
     VALUES ('activeToken1', 7, 'text', 'keep me', CAST(strftime('%s', 'now') AS REAL));
@@ -99,7 +108,7 @@ INSERT INTO pending_deletions (chat_id, message_id, delete_at) VALUES (1, 2, 150
 """
 
 BEFORE_V8 = {"pre-v5": PRE_V5, "v5": V5, "v6": V6, "v7": V7}
-HISTORY = BEFORE_V8 | {"v8": V8, "v9": V9}
+HISTORY = BEFORE_V8 | {"v8": V8, "v9": V9, "v10": V10}
 
 
 def shape(conn: sqlite3.Connection) -> dict[str, object]:
@@ -202,8 +211,8 @@ async def test_links_made_before_the_lock_keep_the_global_setting(tmp_path, raw_
         link = await LinkRepository(db, protect_by_default=default).get_active("old")
         assert link is not None and link.protected is default
         sessions = SessionRepository(db, awaiting_timeout=3600, protect_by_default=default)
-        _, draft = await sessions.begin_create(7, None)
-        assert draft == Draft(LinkMode.ONCE, default)
+        turn = await sessions.begin_create(7, None, 0)
+        assert turn.draft == Draft(LinkMode.ONCE, default)
     finally:
         db.close()
 

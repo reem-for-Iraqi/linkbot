@@ -14,7 +14,9 @@ def test_link_refs_round_trip():
 def test_other_actions_round_trip():
     token = tokens.generate(16)
     assert callbacks.parse_remove(callbacks.remove(8, token)) == (8, token)
-    assert callbacks.parse_disable(callbacks.disable(token)) == token
+    assert callbacks.parse_token(callbacks.disable(token)) == token
+    assert callbacks.parse_token(callbacks.mute(token)) == token
+    assert callbacks.parse_token(callbacks.finish(token)) == token
     assert callbacks.parse_list(callbacks.links_list(24)) == 24
     once = callbacks.create_with(LinkMode.ONCE, True)
     assert callbacks.parse_create(once) == Draft(LinkMode.ONCE, True)

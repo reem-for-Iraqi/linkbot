@@ -12,6 +12,11 @@ log = logging.getLogger(__name__)
 
 TOKEN_ATTEMPTS = 5
 STALE_CLAIM_AFTER = 300
+NAME_LIMIT = 32
+
+
+def clean_name(raw: str) -> str:
+    return " ".join(raw.split())
 
 
 class DisableResult(StrEnum):
@@ -51,7 +56,7 @@ class LinkService:
     def __init__(self, repo: LinkRepository, settings: Settings) -> None:
         self._repo = repo
         self._settings = settings
-        self._in_flight: set[str] = set()
+        self._in_flight: dict[str, int] = {}
 
     async def create(
         self,
@@ -92,11 +97,17 @@ class LinkService:
     async def set_protected(self, token: str, owner_id: int, protected: bool) -> bool:
         return tokens.is_valid(token) and await self._repo.set_protected(token, owner_id, protected)
 
-    async def claim(self, token: str) -> Claim | None:
+    async def set_name(self, token: str, owner_id: int, name: str) -> bool:
+        return tokens.is_valid(token) and await self._repo.set_name(token, owner_id, name)
+
+    async def record_open(self, token: str) -> None:
+        await self._repo.record_open(token)
+
+    async def claim(self, token: str, user_id: int) -> Claim | None:
         stamp = await self._repo.claim(token)
         if stamp is None:
             return None
-        self._in_flight.add(token)
+        self._in_flight[token] = user_id
         return Claim(token, stamp)
 
     async def settle_claim(self, claim: Claim, nothing_sent: bool) -> bool:
@@ -110,11 +121,11 @@ class LinkService:
                 tokens.redact(claim.token),
             )
         finally:
-            self._in_flight.discard(claim.token)
+            self._in_flight.pop(claim.token, None)
         return False
 
-    def is_in_flight(self, token: str) -> bool:
-        return token in self._in_flight
+    def claimed_by(self, token: str) -> int | None:
+        return self._in_flight.get(token)
 
     async def was_consumed(self, token: str) -> bool:
         return tokens.is_valid(token) and await self._repo.was_consumed(token)

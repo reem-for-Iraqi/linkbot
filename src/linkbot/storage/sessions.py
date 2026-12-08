@@ -2,8 +2,10 @@ import sqlite3
 import time
 from typing import Any
 
-from linkbot.models import CreateState, Draft, LinkMode
+from linkbot.models import CreateState, Draft, LinkMode, Turn
 from linkbot.storage.database import Database
+
+CREATING_GRACE = 60
 
 
 class SessionRepository:
@@ -26,6 +28,8 @@ class SessionRepository:
                 tx,
                 user_id,
                 awaiting=1,
+                naming_token=None,
+                creating_at=None,
                 create_mode=str(mode),
                 create_protected=int(protected),
                 last_group=rejected_group,
@@ -34,7 +38,20 @@ class SessionRepository:
         )
 
     async def clear_awaiting(self, user_id: int) -> None:
-        await self._db.transact(lambda tx: _upsert(tx, user_id, awaiting=0))
+        await self._db.transact(lambda tx: _upsert(tx, user_id, awaiting=0, creating_at=None))
+
+    async def start_naming(self, user_id: int, token: str) -> bool:
+        def work(tx: sqlite3.Connection) -> bool:
+            row = tx.execute("SELECT extra FROM sessions WHERE user_id = ?", (user_id,)).fetchone()
+            _upsert(
+                tx, user_id, naming_token=token, naming_at=time.time(), creating_at=None, extra=0
+            )
+            return bool(row and row["extra"])
+
+        return await self._db.transact(work)
+
+    async def end_naming(self, user_id: int) -> None:
+        await self._db.transact(lambda tx: _upsert(tx, user_id, naming_token=None))
 
     async def set_panel(self, user_id: int, chat_id: int | None, message_id: int | None) -> None:
         await self._db.transact(
@@ -50,10 +67,10 @@ class SessionRepository:
             return None
         return row["panel_chat_id"], row["panel_message_id"]
 
-    async def begin_create(self, user_id: int, group: str | None) -> tuple[CreateState, Draft]:
+    async def begin_create(self, user_id: int, group: str | None, sent_at: float) -> Turn:
         timeout, protect = self._awaiting_timeout, self._protect_by_default
         return await self._db.transact(
-            lambda tx: _begin_create(tx, user_id, group, timeout, protect)
+            lambda tx: _begin_create(tx, user_id, group, sent_at, timeout, protect)
         )
 
     async def delete(self, user_id: int) -> None:
@@ -71,32 +88,52 @@ def _begin_create(
     tx: sqlite3.Connection,
     user_id: int,
     group: str | None,
+    sent_at: float,
     awaiting_timeout: float,
     protect_by_default: bool,
-) -> tuple[CreateState, Draft]:
+) -> Turn:
     row = tx.execute(
-        "SELECT awaiting, last_group, create_mode, create_protected, group_accepted, updated_at "
-        "FROM sessions WHERE user_id = ?",
+        "SELECT awaiting, last_group, create_mode, create_protected, group_accepted, updated_at, "
+        "naming_token, naming_at, creating_at FROM sessions WHERE user_id = ?",
         (user_id,),
     ).fetchone()
-    mode = LinkMode.ONCE if row and row["create_mode"] == LinkMode.ONCE else LinkMode.PERMANENT
-    stored = row["create_protected"] if row else None
+    session = dict(row) if row else {}
+    now = time.time()
+    mode = LinkMode.ONCE if session.get("create_mode") == LinkMode.ONCE else LinkMode.PERMANENT
+    stored = session.get("create_protected")
     draft = Draft(mode, protect_by_default if stored is None else bool(stored))
 
-    if row and group and group == row["last_group"]:
-        state = CreateState.DUPLICATE if row["group_accepted"] else CreateState.IGNORED
-        return state, draft
+    if group and group == session.get("last_group"):
+        state = CreateState.DUPLICATE if session["group_accepted"] else CreateState.IGNORED
+        return Turn(state, draft)
 
-    fresh = row is not None and time.time() - row["updated_at"] <= awaiting_timeout
-    if not (row and row["awaiting"] and fresh):
-        if row and row["awaiting"]:
-            _upsert(tx, user_id, awaiting=0)
-        if group:
-            _upsert(tx, user_id, last_group=group, group_accepted=0)
-        return CreateState.IDLE, draft
+    naming_at = session.get("naming_at") or 0.0
+    naming = session.get("naming_token") if now - naming_at <= awaiting_timeout else None
+    creating_at = session.get("creating_at")
+    creating = creating_at is not None and now - creating_at <= CREATING_GRACE
 
-    _upsert(tx, user_id, awaiting=0, last_group=group, group_accepted=1)
-    return CreateState.READY, draft
+    if naming:
+        state = CreateState.EXTRA if sent_at <= naming_at else CreateState.NAMING
+    elif creating:
+        state = CreateState.EXTRA
+    elif not session.get("awaiting"):
+        state = CreateState.IDLE
+    elif now - session["updated_at"] > awaiting_timeout:
+        state = CreateState.EXPIRED
+    else:
+        _upsert(
+            tx, user_id, awaiting=0, last_group=group, group_accepted=1, creating_at=now, extra=0
+        )
+        return Turn(CreateState.READY, draft)
+
+    changes: dict[str, Any] = {"last_group": group, "group_accepted": 0} if group else {}
+    if state is CreateState.EXTRA and not naming:
+        changes["extra"] = 1
+    if state is CreateState.EXPIRED:
+        changes["awaiting"] = 0
+    if changes:
+        _upsert(tx, user_id, **changes)
+    return Turn(state, draft, naming)
 
 
 def _upsert(tx: sqlite3.Connection, user_id: int, **values: Any) -> None:

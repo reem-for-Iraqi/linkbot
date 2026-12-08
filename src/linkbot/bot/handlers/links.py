@@ -13,6 +13,7 @@ from linkbot.bot.panel import answer
 from linkbot.bot.updates import query_from
 from linkbot.models import Link
 from linkbot.services import tokens
+from linkbot.services.delivery import Delivery
 from linkbot.services.links import DisableResult
 
 log = logging.getLogger(__name__)
@@ -54,19 +55,34 @@ async def on_preview(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
         await answer(query, texts.LINK_GONE)
         return
     chat_id = query.message.chat.id
-    shown = await deps.delivery.preview(context.bot, chat_id, link)
-    await answer(query, None if shown else texts.PREVIEW_FAILED)
+    result = await deps.delivery.preview(context.bot, chat_id, link)
+    toast = {Delivery.SENT: None, Delivery.THROTTLED: texts.PREVIEW_SLOW}
+    await answer(query, toast.get(result, texts.PREVIEW_FAILED))
 
     view = await _detail(deps, context, user.id, ref)
     if view is not None:
         await deps.panel.show(context.bot, user.id, chat_id, *view, parse_mode=ParseMode.HTML)
 
 
+async def on_confirm_disable(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query, user = query_from(update)
+    deps = get_deps(context)
+
+    ref = callbacks.parse_ref(query.data)
+    token = ref.token if ref else callbacks.parse_token(query.data)
+    if await deps.links.resolve_owned(token, user.id) is None:
+        await answer(query, texts.LINK_GONE)
+        return
+    await answer(query)
+    markup = keyboards.confirm_remove(ref) if ref else keyboards.confirm_disable(token)
+    await deps.panel.edit(query, user.id, texts.CONFIRM_DISABLE, markup)
+
+
 async def on_disable(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query, user = query_from(update)
     deps = get_deps(context)
 
-    result = await deps.links.disable(callbacks.parse_disable(query.data), user.id)
+    result = await deps.links.disable(callbacks.parse_token(query.data), user.id)
     await answer(query, texts.DISABLE_TOAST[result])
     if result is not DisableResult.NOT_FOUND:
         await deps.panel.edit(query, user.id, texts.LINK_DISABLED, keyboards.BACK)
@@ -91,7 +107,7 @@ async def on_mute(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query, user = query_from(update)
     deps = get_deps(context)
 
-    token = callbacks.parse_mute(query.data)
+    token = callbacks.parse_token(query.data)
     muted = await deps.links.set_muted(token, user.id, True)
     await answer(query, texts.MUTED if muted else texts.LINK_GONE)
 

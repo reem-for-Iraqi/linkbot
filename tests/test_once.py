@@ -218,7 +218,7 @@ async def test_listing_shows_mode(links):
 
 async def test_housekeeping_leaves_running_deliveries_alone(links, link_repo, db):
     token = await links.create(1, SECRET, LinkMode.ONCE)
-    claim = await links.claim(token)
+    claim = await links.claim(token, 10)
     await db.execute("UPDATE links SET disabled_at = 1, consumed_at = 1 WHERE token = ?", (token,))
 
     assert await links.wipe_interrupted() == 0
@@ -276,7 +276,7 @@ async def test_on_opened_runs_after_the_claim_is_settled(links, delivery, db):
     seen = []
 
     def record(link, delivered):
-        seen.append((links.is_in_flight(token), delivered))
+        seen.append((links.claimed_by(token) is not None, delivered))
 
     assert await delivery.open_link(FakeBot(), 10, 10, token, on_opened=record) is Delivery.SENT
     assert seen == [(False, True)]
@@ -293,7 +293,7 @@ async def test_a_failed_wipe_still_counts_as_delivered_and_is_cleaned_up_later(
 
     monkeypatch.setattr(link_repo, "wipe", broken_wipe)
     assert await delivery.open_link(FakeBot(), 10, 10, token) is Delivery.SENT
-    assert not links.is_in_flight(token)
+    assert not links.claimed_by(token) is not None
     assert any("housekeeping will wipe it" in r.getMessage() for r in caplog.records)
 
     monkeypatch.undo()
@@ -313,3 +313,42 @@ async def test_an_unsure_one_time_delivery_is_reported_to_the_owner(links, deliv
     result = await delivery.open_link(FakeBot(error), 10, 10, token, on_opened=record)
     assert result is Delivery.ONCE_FAILED
     assert seen == [False]
+
+
+async def test_using_a_one_time_link_wipes_its_name(links, delivery, db):
+    token = await links.create(1, SECRET, LinkMode.ONCE)
+    assert await links.set_name(token, 1, "for Sara")
+
+    assert await delivery.open_link(FakeBot(), 10, 10, token) is Delivery.SENT
+
+    row = await db.fetch_one("SELECT name FROM links WHERE token = ?", (token,))
+    assert row["name"] is None
+
+
+async def test_a_double_tap_by_the_same_person_gets_no_error(links, delivery):
+    token = await links.create(1, SECRET, LinkMode.ONCE)
+    bot = FakeBot(delay=0.05)
+
+    opening = asyncio.create_task(delivery.open_link(bot, 10, 10, token))
+    while not links.claimed_by(token) is not None:
+        await asyncio.sleep(0.001)
+    again = await delivery.open_link(bot, 10, 10, token)
+    other = await delivery.open_link(bot, 11, 11, token)
+
+    assert await opening is Delivery.SENT
+    assert again is Delivery.OPENING
+    assert other is Delivery.TRY_AGAIN
+    assert bot.sent == [10]
+
+
+async def test_a_recipient_without_voice_messages_keeps_the_link_valid(links, delivery, db):
+    voice = Content(kind=ContentType.VOICE, file_id="voice-1", meta={"duration": 40})
+    token = await links.create(1, voice, LinkMode.ONCE)
+
+    class NoVoice:
+        async def send_voice(self, chat_id, **kwargs):
+            assert_real_call("send_voice", {"chat_id": chat_id, **kwargs})
+            raise BadRequest("Voice_messages_forbidden")
+
+    assert await delivery.open_link(NoVoice(), 10, 10, token) is Delivery.NO_VOICE
+    assert (await stored_content(db, token))["is_active"] == 1

@@ -27,11 +27,22 @@ The quoted texts below are what the bot shows, in Arabic, with a translation in 
 ## Permanent link
 
 - [ ] "إنشاء رابط", then "رابط دائم", and send a photo with a formatted caption (bold or italic), marked as a spoiler, with the caption above the photo.
-- [ ] Your photo is deleted and the link appears, and "نسخ الرابط" (copy link) really copies it.
+- [ ] Your photo is deleted and the bot asks for a name. Tap "إنشاء" (create): the link appears, and "نسخ الرابط" (copy link) really copies it.
 - [ ] Open the link from the second account: the photo arrives with the same formatting, hidden as a spoiler, caption on top, and is deleted after about five seconds.
 - [ ] Open it again: it arrives again.
 - [ ] In "روابطي" (my links), tap the link, then "معاينة" (preview): the content reaches you and is deleted after a few seconds.
-- [ ] Tap "تعطيل" (disable), then open the link from the second account: "هذا المحتوى غير متاح" (this content is not available).
+- [ ] Tap "تعطيل" (disable): the bot asks for confirmation. "إلغاء" (cancel) returns to the link page. Tap "تعطيل" again and "نعم، عطّله" (yes, disable it), then open the link from the second account: "هذا المحتوى غير متاح" (this content is not available).
+- [ ] Send any text to the bot without tapping "إنشاء رابط": the bot says to tap "إنشاء رابط" first.
+
+## Names and open counts
+
+- [ ] Create a link: after the content you get "أرسل اسمًا للرابط لتمييزه (اختياري)" (send a name for the link, optional) with an "إنشاء" (create) button.
+- [ ] Send a name: your message is deleted and the link appears with "الاسم:" (name). In "روابطي" its button shows the name, and the notice when someone opens it shows the name instead of the token.
+- [ ] Create another link and tap "إنشاء" without a name: the link appears, and a text you send afterwards does not rename it.
+- [ ] Create a link, then open a friend's link before naming it, then send a name: the name goes to your new link and its panel appears.
+- [ ] Forward two messages to the bot at once while it waits for content: the link is made from the first, the second stays in the chat, and the prompt says only the first was used.
+- [ ] Send a name longer than 32 characters: the bot asks for a shorter one.
+- [ ] Open a permanent link twice from the second account and once from yours: its page says "مرات الفتح: 2" (opens: 2).
 
 ## Locking saving and forwarding
 
@@ -50,7 +61,7 @@ The quoted texts below are what the bot shows, in Arabic, with a translation in 
 
 ## Edge cases
 
-- [ ] Send a photo album while creating: one link for the first photo, and the rest of the album is deleted from the chat.
+- [ ] Send a photo album while creating: one link for one of the photos, and the rest of the album is deleted from the chat.
 - [ ] Send a location or a contact while creating: "لا أستطيع تخزين هذا النوع" (I can't store this type), and the bot is still waiting for content.
 - [ ] Open any link 11 times within a minute: the "please wait" message appears.
 - [ ] `/disable` with a full link: "تم تعطيل الرابط" (link disabled).

@@ -41,6 +41,26 @@ def choose_mode(protected: bool) -> InlineKeyboardMarkup:
     )
 
 
+def confirm_disable(token: str) -> InlineKeyboardMarkup:
+    return _confirm(callbacks.disable(token), callbacks.finish(token))
+
+
+def confirm_remove(ref: callbacks.LinkRef) -> InlineKeyboardMarkup:
+    return _confirm(
+        callbacks.remove(ref.offset, ref.token), callbacks.view(ref.offset, ref.position, ref.token)
+    )
+
+
+def _confirm(yes: str, no: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        [[_button(texts.BUTTON_CONFIRM_DISABLE, yes), _button(texts.BUTTON_CANCEL, no)]]
+    )
+
+
+def finish(token: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([[_button(texts.BUTTON_FINISH, callbacks.finish(token))]])
+
+
 def back_to_mode(protected: bool) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([[_button(texts.BUTTON_BACK, callbacks.create_lock(protected))]])
 
@@ -87,7 +107,10 @@ def developer(contact_url: str | None) -> InlineKeyboardMarkup:
 def created_link(url: str, token: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         [
-            [copy_button(url), _button(texts.BUTTON_DISABLE_LINK, callbacks.disable(token))],
+            [
+                copy_button(url),
+                _button(texts.BUTTON_DISABLE_LINK, callbacks.confirm_disable(token)),
+            ],
             [BACK_BUTTON],
         ]
     )
@@ -97,7 +120,7 @@ def links_page(page: LinksPage) -> InlineKeyboardMarkup:
     rows = [
         [
             _button(
-                texts.link_button(page.offset + position + 1),
+                texts.list_button(page.offset + position + 1, item),
                 callbacks.view(page.offset, position, item.token),
             )
         ]
@@ -123,7 +146,9 @@ def link_detail(
     rows = [
         [
             _button(texts.BUTTON_PREVIEW, callbacks.preview(ref.offset, ref.position, ref.token)),
-            _button(texts.BUTTON_DISABLE, callbacks.remove(ref.offset, ref.token)),
+            _button(
+                texts.BUTTON_DISABLE, callbacks.confirm_remove(ref.offset, ref.position, ref.token)
+            ),
         ],
         [copy_button(url)],
         [
