@@ -10,7 +10,7 @@ from telegram import Bot
 from telegram.error import BadRequest, Forbidden, NetworkError, RetryAfter, TelegramError
 from telegram.ext import ContextTypes, Job, JobQueue
 
-from linkbot.config import Settings
+from linkbot.config import HOUR, TELEGRAM_DELETE_LIMIT, Settings
 from linkbot.services.retry import retry_after_seconds
 from linkbot.storage import PendingRepository
 
@@ -19,6 +19,7 @@ log = logging.getLogger(__name__)
 ALREADY_GONE = ("message to delete not found", "message_id_invalid")
 
 RECOVERY_SPACING = 0.05
+PLAYBACK_CAP = HOUR
 
 RUN_EVEN_IF_LATE = {"misfire_grace_time": None}
 
@@ -81,6 +82,10 @@ class DeletionService:
             job_kwargs=RUN_EVEN_IF_LATE,
         )
 
+    def lifetime(self, playback: float = 0) -> float:
+        extra = min(max(playback, 0.0), PLAYBACK_CAP)
+        return min(self._settings.delete_after + extra, TELEGRAM_DELETE_LIMIT - HOUR)
+
     async def schedule(self, chat_id: int, message_id: int, delay: float | None = None) -> None:
         if delay is None:
             delay = self._settings.delete_after
@@ -104,7 +109,7 @@ class DeletionService:
             return
 
         log.info("recovering %d pending deletion(s), dropped %d", len(rows), dropped)
-        longest_wait = max(self._settings.delete_after, self._settings.delete_backoff_max)
+        longest_wait = max(self.lifetime(PLAYBACK_CAP), self._settings.delete_backoff_max)
         horizon = longest_wait + self._settings.clock_skew_grace
         for index, row in enumerate(rows):
             remaining = row.delete_at - now

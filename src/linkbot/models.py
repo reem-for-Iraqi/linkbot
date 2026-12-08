@@ -37,6 +37,9 @@ class LinkMode(StrEnum):
 class CreateState(StrEnum):
     READY = "ready"
     IDLE = "idle"
+    EXPIRED = "expired"
+    NAMING = "naming"
+    EXTRA = "extra"
     DUPLICATE = "duplicate"
     IGNORED = "ignored"
 
@@ -45,6 +48,13 @@ class CreateState(StrEnum):
 class Draft:
     mode: LinkMode
     protected: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Turn:
+    state: CreateState
+    draft: Draft
+    naming: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

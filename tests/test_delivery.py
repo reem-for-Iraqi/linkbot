@@ -113,8 +113,8 @@ async def test_previews_count_towards_the_throttle(links, deletion, settings):
     token = await links.create(1, Content(kind=ContentType.TEXT, text="hi"))
     delivery = make_delivery(links, deletion, settings, limit=1)
     link = await links.resolve_owned(token, 1)
-    assert await delivery.preview(FakeBot(), 1, link)
-    assert not await delivery.preview(FakeBot(), 1, link)
+    assert await delivery.preview(FakeBot(), 1, link) is Delivery.SENT
+    assert await delivery.preview(FakeBot(), 1, link) is Delivery.THROTTLED
 
 
 async def test_broken_content_reads_as_unavailable(links, deletion, settings):

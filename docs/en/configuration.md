@@ -30,7 +30,7 @@ Boolean variables accept `true`, `yes`, `on` or `1`, and `false`, `no`, `off` or
 | `DELETE_AFTER` | `5` | 1 to 169200 | Seconds before a delivered copy is deleted. The maximum is 47 hours, because Telegram does not allow deleting after 48 |
 | `PROTECT_CONTENT` | `false` | | Whether "قفل الحفظ والتوجيه" (lock saving and forwarding) starts on when creating a link. Each link keeps its own choice, which the owner can change from "روابطي". Links made before this setting existed per link follow its current value |
 | `NOTIFY_OPENS` | `true` | | Tell the owner, with the opener's name, every time someone opens one of their links |
-| `TIMEZONE` | server time | | Time zone used to display dates, for example `Asia/Baghdad` |
+| `TIMEZONE` | server time | | Time zone used to display dates, for example `Asia/Baghdad`. Inside Docker the server time is UTC, so set it there |
 | `DEVELOPER_URL` | `https://t.me/PZWPp` | | Link behind the "تواصل" (contact) button. Set `DEVELOPER_URL=` to an empty value to hide the button |
 | `LOG_LEVEL` | `INFO` | | `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`. With `DEBUG`, python-telegram-bot stays at `INFO`, because its debug logs contain the token and message contents. The scheduler is always kept at `WARNING` |
 | `HEALTH_FILE` | | | File the bot writes its time to every 30 seconds, read by the `linkbot-health` command. The Docker image sets it to `/data/heartbeat` |

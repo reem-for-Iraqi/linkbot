@@ -17,7 +17,9 @@ DELIVERY_REPLIES = {
     Delivery.USED: texts.ALREADY_USED,
     Delivery.TRY_AGAIN: texts.TRY_AGAIN,
     Delivery.ONCE_FAILED: texts.ONCE_FAILED,
+    Delivery.NO_VOICE: texts.NO_VOICE,
 }
+STALE_START = 120
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -25,6 +27,13 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     deps = get_deps(context)
 
     await deps.sessions.clear_awaiting(user.id)
+    waited = time.time() - message.date.timestamp()
+    if context.args and waited > STALE_START + deps.settings.clock_skew_grace:
+        await discard(message)
+        await deps.panel.show(
+            context.bot, user.id, message.chat_id, texts.STALE_OPEN, keyboards.HOME
+        )
+        return
     if context.args:
 
         def announce(link: Link, delivered: bool) -> None:

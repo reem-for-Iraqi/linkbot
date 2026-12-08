@@ -126,6 +126,9 @@ def _to_v11(conn: sqlite3.Connection) -> None:
     _add_column(conn, "links", "name", "TEXT")
     _add_column(conn, "links", "opens", "INTEGER NOT NULL DEFAULT 0")
     _add_column(conn, "sessions", "naming_token", "TEXT")
+    _add_column(conn, "sessions", "naming_at", "REAL")
+    _add_column(conn, "sessions", "creating_at", "REAL")
+    _add_column(conn, "sessions", "extra", "INTEGER NOT NULL DEFAULT 0")
 
 
 STEPS: tuple[tuple[int, Callable[[sqlite3.Connection], None]], ...] = (

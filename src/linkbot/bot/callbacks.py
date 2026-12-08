@@ -18,6 +18,7 @@ REMOVE_PATTERN = r"^d:\d+:"
 DISABLE_PATTERN = r"^disable:"
 MUTE_PATTERN = r"^mute:"
 FINISH_PATTERN = r"^finish:"
+CONFIRM_PATTERN = r"^(xd:|xr:\d+:\d+:)"
 NOTICES_PATTERN = r"^n:\d+:\d+:"
 PROTECT_PATTERN = r"^l:\d+:\d+:"
 
@@ -71,6 +72,14 @@ def mute(token: str) -> str:
 
 def finish(token: str) -> str:
     return f"finish:{token}"
+
+
+def confirm_disable(token: str) -> str:
+    return f"xd:{token}"
+
+
+def confirm_remove(offset: int, position: int, token: str) -> str:
+    return f"xr:{offset}:{position}:{token}"
 
 
 def toggle_notices(offset: int, position: int, token: str) -> str:

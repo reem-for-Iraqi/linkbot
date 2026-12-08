@@ -211,8 +211,8 @@ async def test_links_made_before_the_lock_keep_the_global_setting(tmp_path, raw_
         link = await LinkRepository(db, protect_by_default=default).get_active("old")
         assert link is not None and link.protected is default
         sessions = SessionRepository(db, awaiting_timeout=3600, protect_by_default=default)
-        _, draft = await sessions.begin_create(7, None)
-        assert draft == Draft(LinkMode.ONCE, default)
+        turn = await sessions.begin_create(7, None, 0)
+        assert turn.draft == Draft(LinkMode.ONCE, default)
     finally:
         db.close()
 

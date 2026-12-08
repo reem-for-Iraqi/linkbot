@@ -49,7 +49,7 @@ def test_once_link_announcement_warns_the_owner():
     assert "لمرة واحدة" in text
     assert "لا تفتحه بنفسك" in text
     assert "الاسم" not in text
-    assert text.endswith("الحفظ والتوجيه: مقفول")
+    assert text.endswith("الحفظ والتوجيه: مُقفل")
 
 
 def test_created_link_shows_an_escaped_name():
@@ -58,9 +58,10 @@ def test_created_link_shows_an_escaped_name():
     assert "الحفظ والتوجيه: مسموح" in text
 
 
-def test_album_note():
-    assert texts.ask_name(from_album=True).startswith(texts.ALBUM_NOTE)
-    assert texts.ask_name(from_album=False) == texts.ASK_NAME
+def test_too_long_avoids_number_agreement():
+    text = texts.too_long(ContentTooLong("caption", 1024, 1100))
+    assert "1100" in text
+    assert "حرفًا" not in text
 
 
 def test_too_long_names_the_field():

@@ -56,7 +56,7 @@ class LinkService:
     def __init__(self, repo: LinkRepository, settings: Settings) -> None:
         self._repo = repo
         self._settings = settings
-        self._in_flight: set[str] = set()
+        self._in_flight: dict[str, int] = {}
 
     async def create(
         self,
@@ -103,11 +103,11 @@ class LinkService:
     async def record_open(self, token: str) -> None:
         await self._repo.record_open(token)
 
-    async def claim(self, token: str) -> Claim | None:
+    async def claim(self, token: str, user_id: int) -> Claim | None:
         stamp = await self._repo.claim(token)
         if stamp is None:
             return None
-        self._in_flight.add(token)
+        self._in_flight[token] = user_id
         return Claim(token, stamp)
 
     async def settle_claim(self, claim: Claim, nothing_sent: bool) -> bool:
@@ -121,11 +121,11 @@ class LinkService:
                 tokens.redact(claim.token),
             )
         finally:
-            self._in_flight.discard(claim.token)
+            self._in_flight.pop(claim.token, None)
         return False
 
-    def is_in_flight(self, token: str) -> bool:
-        return token in self._in_flight
+    def claimed_by(self, token: str) -> int | None:
+        return self._in_flight.get(token)
 
     async def was_consumed(self, token: str) -> bool:
         return tokens.is_valid(token) and await self._repo.was_consumed(token)

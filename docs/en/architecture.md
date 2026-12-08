@@ -26,7 +26,7 @@ Shared data types: `Content`, `Link`, `LinkSummary` and `PendingDeletion`, the c
 Everything that touches SQLite.
 
 - `database.py` manages a single connection behind a lock, and runs queries in a worker thread through `asyncio.to_thread` so the event loop never blocks.
-- `migrations.py` upgrades the database one step at a time. Each version from 5 to 8 has a function that brings the database up from the previous version. Only the steps not yet applied run, and the version is recorded after each one. A new database goes through the same steps, so there is no second schema that could drift from it. The tests build a database for every historical version, upgrade it, and compare its schema to a fresh one column by column and index by index.
+- `migrations.py` upgrades the database one step at a time. Each version from 5 to 11 has a function that brings the database up from the previous version. Only the steps not yet applied run, and the version is recorded after each one. A new database goes through the same steps, so there is no second schema that could drift from it. The tests build a database for every historical version, upgrade it, and compare its schema to a fresh one column by column and index by index.
 - `links.py`, `pending.py` and `sessions.py` are one repository per table.
 
 ## services
@@ -47,7 +47,7 @@ The interface: texts in `texts.py`, keyboards in `keyboards.py`, the `callback_d
 
 `panel.py` keeps a single control message per user. It sends the new one first and only then deletes the old one, so the user is never left without a message if sending fails. Each user has their own lock, so concurrent commands from the same user cannot leave orphaned messages behind.
 
-User sessions (whether the bot is waiting for content, and where the control message is) are interface state, so this layer uses `SessionRepository` directly rather than going through a service layer that would add nothing. Waiting for content ends after `AWAITING_TIMEOUT`, or on any other command, including opening a link with `/start`.
+User sessions (whether the bot is waiting for content, and where the control message is) are interface state, so this layer uses `SessionRepository` directly rather than going through a service layer that would add nothing. Waiting for content ends after `AWAITING_TIMEOUT`, or on any command, including opening a link with `/start`, and when going back to the main menu. Content sent after it ends gets a reply saying why nothing was created: either "create a link first" or "the wait expired".
 
 `albums.py` remembers the outcome of each album for two minutes: the rest of an album is only deleted from the chat once a link has actually been created.
 
@@ -75,6 +75,12 @@ There is one small window this does not cover: between the copy arriving and its
 
 If a link is disabled while a copy is being sent, the bot checks again after sending and deletes the copy right away.
 
+Voice messages, videos, round videos and audio stay for `DELETE_AFTER` plus their length, up to one extra hour, so a 40 second voice note can be heard to the end before it is deleted. The rest of the content stays for `DELETE_AFTER`.
+
+When someone opens a link, the bot checks the time Telegram put on their `/start` message. If it is more than two minutes old, plus `CLOCK_SKEW_GRACE` in case the server clock is off, the bot was down when they tapped, so nothing is sent and they are asked to open the link again. This keeps a one-time link from being used up by a copy delivered hours later and deleted before anyone looks.
+
+If the recipient's privacy settings refuse voice and video messages from the bot, Telegram rejects the send with `VOICE_MESSAGES_FORBIDDEN`. Nothing arrived, so a one-time link stays valid and the recipient is told which setting to change.
+
 ## One-time links
 
 The rule: the link is disabled before anything is sent.
@@ -86,7 +92,7 @@ The rule: the link is disabled before anything is sent.
 5. In every other case the content is wiped from the database (`file_id`, text, formatting and extra data): the delivery succeeded, Telegram rejected the content itself, or the connection dropped after the request left so we cannot know whether the message arrived. When in doubt, the link is burned.
 6. A small record without any content remains: the token, the owner, the content type, the link type, and when it was created and used. That record is what lets the bot answer "already used" instead of "not available". It is deleted after `DISABLED_RETENTION_DAYS`.
 
-`LinkService` keeps in memory the links whose delivery is running right now, so periodic cleanup never wipes the content of a link that is still being sent, however long that takes. If the bot stops between the claim and the wipe, it wipes all content left in disabled links on the next start, since no delivery can be running at that moment.
+`LinkService` keeps in memory the links whose delivery is running right now, and who claimed each one, so periodic cleanup never wipes the content of a link that is still being sent, however long that takes. Someone else who clicks during that time is asked to try again shortly. The person who claimed it, tapping twice, gets no reply, since their copy is already on its way. If the bot stops between the claim and the wipe, it wipes all content left in disabled links on the next start, since no delivery can be running at that moment.
 
 A click by the owner burns the link like anyone else's. The "معاينة" (preview) button in "روابطي" (my links) does not.
 
@@ -94,11 +100,16 @@ When the owner disables any link, permanent or one-time, its content is wiped in
 
 ## Link names and open counts
 
-After the content is accepted, the link already exists and the bot asks for an optional name. The session remembers which link is waiting for one (`naming_token`), so the next plain text message becomes its name, and "إنشاء" (create) skips it. A command, a new album or the session expiring ends the step. The rest of the album that made the link does not.
+After the content is accepted, the link already exists and the bot asks for an optional name. The session remembers which link is waiting for one (`naming_token`) and when the prompt went out (`naming_at`). The next text sent after the prompt becomes the name, and "إنشاء" (create) skips it.
+
+- **The step survives other actions.** Opening a friend's link or going through the menus does not end it, so a name typed afterwards still lands on the right link and brings its panel back. It ends with a name, with "إنشاء", when a new link is started, or after `AWAITING_TIMEOUT`.
+- **Messages sent together are not names.** The bot keeps one message per link. Anything sent before the prompt appeared, judged by Telegram's own timestamp on the message, is left in the chat and the prompt says that only the first message was used. While the first message is still being saved (`creating_at`), anything else is counted the same way and reported when the prompt goes out.
 
 - Whitespace is collapsed and the name is limited to 32 characters.
 - It is escaped in the panels that use HTML and sent as plain text, isolated with FSI/PDI, in notices.
 - A name can say who the content is for, so it is wiped in the same statement as the content: when a link is disabled, used up, or forgotten.
+
+Disabling a link from the created panel or from its page asks for confirmation first, since it cannot be undone. `/disable` does not ask: typing the command is the confirmation.
 
 `opens` counts copies delivered to people other than the owner. The owner's own opens and previews are not counted. Counting happens after delivery, and if it fails the error is logged and the delivery is unaffected. One-time links do not show a count.
 
