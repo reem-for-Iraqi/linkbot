@@ -100,5 +100,9 @@ async def _ask_again(
 ) -> None:
     await deps.sessions.start_awaiting(user_id, draft.mode, draft.protected, rejected_group=group)
     await deps.panel.show(
-        context.bot, user_id, chat_id, f"{reason}\n\n{texts.SEND_AGAIN}", keyboards.BACK
+        context.bot,
+        user_id,
+        chat_id,
+        f"{reason}\n\n{texts.SEND_AGAIN}",
+        keyboards.back_to_mode(draft.protected),
     )

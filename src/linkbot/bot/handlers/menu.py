@@ -58,6 +58,7 @@ async def on_create_lock(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     query, user = query_from(update)
     deps = get_deps(context)
     await answer(query)
+    await deps.sessions.clear_awaiting(user.id)
     protected = callbacks.parse_create_lock(query.data)
     await deps.panel.edit(query, user.id, texts.CHOOSE_MODE, keyboards.choose_mode(protected))
 
@@ -71,7 +72,8 @@ async def on_create_mode(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     if draft is None:
         return
     await deps.sessions.start_awaiting(user.id, draft.mode, draft.protected)
-    await deps.panel.edit(query, user.id, texts.awaiting(draft.mode), keyboards.BACK)
+    back = keyboards.back_to_mode(draft.protected)
+    await deps.panel.edit(query, user.id, texts.awaiting(draft.mode), back)
 
 
 async def on_forget(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

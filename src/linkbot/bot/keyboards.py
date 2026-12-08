@@ -41,6 +41,10 @@ def choose_mode(protected: bool) -> InlineKeyboardMarkup:
     )
 
 
+def back_to_mode(protected: bool) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([[_button(texts.BUTTON_BACK, callbacks.create_lock(protected))]])
+
+
 def confirm_forget(issued_at: int) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         [
