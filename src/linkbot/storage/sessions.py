@@ -1,3 +1,4 @@
+import asyncio
 import sqlite3
 import time
 from typing import Any
@@ -15,6 +16,7 @@ class SessionRepository:
         self._db = db
         self._awaiting_timeout = awaiting_timeout
         self._protect_by_default = protect_by_default
+        self._arrivals = asyncio.Lock()
 
     async def start_awaiting(
         self,
@@ -69,9 +71,10 @@ class SessionRepository:
 
     async def begin_create(self, user_id: int, group: str | None, sent_at: float) -> Turn:
         timeout, protect = self._awaiting_timeout, self._protect_by_default
-        return await self._db.transact(
-            lambda tx: _begin_create(tx, user_id, group, sent_at, timeout, protect)
-        )
+        async with self._arrivals:
+            return await self._db.transact(
+                lambda tx: _begin_create(tx, user_id, group, sent_at, timeout, protect)
+            )
 
     async def delete(self, user_id: int) -> None:
         await self._db.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
@@ -126,7 +129,8 @@ def _begin_create(
         )
         return Turn(CreateState.READY, draft)
 
-    changes: dict[str, Any] = {"last_group": group, "group_accepted": 0} if group else {}
+    keeps_group = group and not creating
+    changes: dict[str, Any] = {"last_group": group, "group_accepted": 0} if keeps_group else {}
     if state is CreateState.EXTRA and not naming:
         changes["extra"] = 1
     if state is CreateState.EXPIRED:

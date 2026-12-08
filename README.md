@@ -19,7 +19,7 @@ It handles text, photos, live photos, videos, audio, voice messages, animations,
 
 - text formatting and links, including links hidden behind words;
 - link preview settings, such as a hidden, small or large preview, or one shown above the text;
-- link buttons under a forwarded channel post; other kinds of button only work in their own channel and are dropped;
+- link buttons under a forwarded channel post; other kinds of button only work in their own channel and are dropped, and if Telegram refuses a link button the content is sent without it;
 - captions, media spoilers and captions placed above the media;
 - video covers and start timestamps;
 - Premium custom emoji, as long as the bot's owner has Telegram Premium. Otherwise Telegram turns them into regular emoji.

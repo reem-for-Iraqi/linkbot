@@ -1496,3 +1496,69 @@ async def test_previewing_an_album(bot):
     token = await make_album(bot, LinkMode.PERMANENT)
     await bot.press(OWNER, callbacks.preview(0, 0, token))
     assert len(bot.telegram.calls_to("sendMediaGroup")) == 1
+
+
+async def test_two_albums_sent_together_keep_the_first_whole(make_bot):
+    for run in range(10):
+        harness = await make_bot()
+        await harness.press(OWNER, callbacks.CREATE)
+        await harness.press(OWNER, callbacks.create_with(LinkMode.PERMANENT, False))
+        first = [harness.updates.photo(OWNER, f"a{n}", media_group_id=f"A{run}") for n in (1, 2, 3)]
+        second = [
+            harness.updates.photo(OWNER, f"b{n}", media_group_id=f"B{run}") for n in (1, 2, 3)
+        ]
+        await asyncio.gather(*(harness.feed(item) for item in first + second))
+
+        [item] = (await harness.deps.links.page(OWNER, 0)).items
+        link = await harness.deps.links.resolve(item.token)
+        assert link is not None
+        assert [i["file_id"] for i in link.content.meta["items"]] == ["a1", "a2", "a3"]
+        deleted = harness.telegram.deleted_ids()
+        assert {u["message"]["message_id"] for u in first} <= deleted
+        assert not {u["message"]["message_id"] for u in second} & deleted
+        assert texts.EXTRA_IGNORED in harness.telegram.panel_texts()[-1]
+
+
+async def test_two_messages_sent_together_keep_the_first(make_bot):
+    for _ in range(10):
+        harness = await make_bot()
+        await harness.press(OWNER, callbacks.CREATE)
+        await harness.press(OWNER, callbacks.create_with(LinkMode.PERMANENT, False))
+        await asyncio.gather(
+            harness.feed(harness.updates.text(OWNER, "first")),
+            harness.feed(harness.updates.text(OWNER, "second")),
+        )
+        [item] = (await harness.deps.links.page(OWNER, 0)).items
+        link = await harness.deps.links.resolve(item.token)
+        assert link is not None and link.content.text == "first"
+
+
+async def test_a_refused_link_button_is_dropped_not_fatal(bot):
+    token = await bot.create(
+        OWNER,
+        LinkMode.ONCE,
+        text="post",
+        reply_markup={"inline_keyboard": [[{"text": "me", "url": "tg://user?id=42"}]]},
+    )
+    bot.telegram.clear()
+    bot.telegram.fail_next("sendMessage", 400, "Bad Request: BUTTON_USER_PRIVACY_RESTRICTED")
+
+    await bot.command(FRIEND, f"/start {token}")
+
+    sent = [p for n, p in bot.telegram.calls if n == "sendMessage" and int(p["chat_id"]) == FRIEND]
+    assert [("reply_markup" in p) for p in sent] == [True, False]
+    assert bot.telegram.texts_to(FRIEND)[-1] == "post"
+
+
+async def test_an_unknown_preview_field_does_not_break_the_link(bot):
+    token = await bot.create(
+        OWNER,
+        LinkMode.ONCE,
+        text="read https://example.com",
+        link_preview_options={"prefer_small_media": True, "some_new_field": True},
+    )
+    bot.telegram.clear()
+
+    await bot.command(FRIEND, f"/start {token}")
+
+    assert bot.telegram.texts_to(FRIEND) == ["read https://example.com"]

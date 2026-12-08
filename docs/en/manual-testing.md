@@ -29,7 +29,7 @@ The quoted texts below are what the bot shows, in Arabic, with a translation in 
 - [ ] "إنشاء رابط", then "رابط دائم", and send a photo with a formatted caption (bold or italic), marked as a spoiler, with the caption above the photo.
 - [ ] Your photo is deleted and the bot asks for a name. Tap "إنشاء" (create): the link appears, and "نسخ الرابط" (copy link) really copies it.
 - [ ] Open the link from the second account: the photo arrives with the same formatting, hidden as a spoiler, caption on top, and is deleted after about five seconds.
-- [ ] Forward a channel post that has a link button and a hidden link to the bot as a new link, and open it from the second account: the link button is there, the hidden link works, and custom emoji show as custom emoji.
+- [ ] Forward a channel post that has a link button and a hidden link to the bot as a new link, and open it from the second account: the link button is there, the hidden link works, and custom emoji show as custom emoji (this needs the bot's owner to have Telegram Premium).
 - [ ] Make a link from a video with a custom cover: the second account sees the same cover.
 - [ ] Open it again: it arrives again.
 - [ ] In "روابطي" (my links), tap the link, then "معاينة" (preview): the content reaches you and is deleted after a few seconds.

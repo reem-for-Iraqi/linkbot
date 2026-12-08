@@ -255,12 +255,14 @@ class ContentSender:
     ) -> list[Message]:
         pieces = album_items(content) if content.kind is ContentType.ALBUM else [content]
         strip = _Strip.NOTHING
+        buttons = bool(content.meta.get("buttons"))
         retries = 0
         while True:
             try:
                 if content.kind is ContentType.ALBUM:
                     return await self._album(bot, chat_id, pieces, protected, strip)
-                return [await self._single(bot, chat_id, content, protected, strip)]
+                single = await self._single(bot, chat_id, content, protected, strip, buttons)
+                return [single]
             except RetryAfter as exc:
                 wait = retry_after_seconds(exc)
                 retries += 1
@@ -269,7 +271,12 @@ class ContentSender:
                 log.info("delivery to %s rate limited, retrying in %.1fs", chat_id, wait)
                 await asyncio.sleep(wait)
             except BadRequest as exc:
-                weaker = _next_strip(pieces, strip) if "entit" in str(exc).lower() else None
+                reason = str(exc).lower()
+                if buttons and "button" in reason:
+                    log.warning("telegram rejected the link buttons, resending without them")
+                    buttons = False
+                    continue
+                weaker = _next_strip(pieces, strip) if "entit" in reason else None
                 if weaker is None:
                     raise
                 log.warning("telegram rejected stored entities, resending with less formatting")
@@ -294,11 +301,12 @@ class ContentSender:
         content: Content,
         protected: bool,
         strip: _Strip,
+        buttons: bool,
     ) -> Message:
         entities = _load_entities(content.entities, bot, strip)
         meta = content.meta
         base: dict[str, Any] = {"chat_id": chat_id, "protect_content": protected}
-        if meta.get("buttons"):
+        if buttons:
             base["reply_markup"] = InlineKeyboardMarkup(
                 [[InlineKeyboardButton(**button) for button in row] for row in meta["buttons"]]
             )
@@ -311,7 +319,7 @@ class ContentSender:
             return await bot.send_message(
                 text=content.text,
                 entities=entities,
-                link_preview_options=LinkPreviewOptions(**preview) if preview else None,
+                link_preview_options=LinkPreviewOptions.de_json(preview, bot) if preview else None,
                 **base,
             )
         if kind is ContentType.ALBUM or not content.file_id:
