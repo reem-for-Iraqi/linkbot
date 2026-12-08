@@ -1,12 +1,13 @@
 from telegram import CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.constants import KeyboardButtonStyle as Style
 
 from linkbot.bot import callbacks, texts
 from linkbot.models import LinkMode
 from linkbot.services.links import LinksPage
 
 
-def _button(label: str, data: str) -> InlineKeyboardButton:
-    return InlineKeyboardButton(label, callback_data=data)
+def _button(label: str, data: str, style: Style | None = None) -> InlineKeyboardButton:
+    return InlineKeyboardButton(label, callback_data=data, style=style)
 
 
 BACK_BUTTON = _button(texts.BUTTON_BACK, callbacks.HOME)
@@ -15,8 +16,8 @@ BACK = InlineKeyboardMarkup([[BACK_BUTTON]])
 HOME = InlineKeyboardMarkup(
     [
         [
-            _button(texts.BUTTON_CREATE, callbacks.CREATE),
-            _button(texts.BUTTON_MY_LINKS, callbacks.links_list(0)),
+            _button(texts.BUTTON_CREATE, callbacks.CREATE, Style.SUCCESS),
+            _button(texts.BUTTON_MY_LINKS, callbacks.links_list(0), Style.PRIMARY),
         ],
         [
             _button(texts.BUTTON_HELP, callbacks.HELP),
@@ -53,12 +54,19 @@ def confirm_remove(ref: callbacks.LinkRef) -> InlineKeyboardMarkup:
 
 def _confirm(yes: str, no: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
-        [[_button(texts.BUTTON_CONFIRM_DISABLE, yes), _button(texts.BUTTON_CANCEL, no)]]
+        [
+            [
+                _button(texts.BUTTON_CONFIRM_DISABLE, yes, Style.DANGER),
+                _button(texts.BUTTON_CANCEL, no),
+            ]
+        ]
     )
 
 
 def finish(token: str) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup([[_button(texts.BUTTON_FINISH, callbacks.finish(token))]])
+    return InlineKeyboardMarkup(
+        [[_button(texts.BUTTON_FINISH, callbacks.finish(token), Style.SUCCESS)]]
+    )
 
 
 def back_to_mode(protected: bool) -> InlineKeyboardMarkup:
@@ -68,7 +76,7 @@ def back_to_mode(protected: bool) -> InlineKeyboardMarkup:
 def confirm_forget(issued_at: int) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         [
-            [_button(texts.BUTTON_FORGET, callbacks.forget(issued_at))],
+            [_button(texts.BUTTON_FORGET, callbacks.forget(issued_at), Style.DANGER)],
             [_button(texts.BUTTON_CANCEL, callbacks.HOME)],
         ]
     )
@@ -80,7 +88,9 @@ CLOSE = InlineKeyboardMarkup([[_button(texts.BUTTON_CLOSE, callbacks.CLOSE)]])
 def open_notice(chat_url: str | None, mute_token: str | None) -> InlineKeyboardMarkup:
     rows = []
     if chat_url:
-        rows.append([InlineKeyboardButton(texts.BUTTON_OPEN_CHAT, url=chat_url)])
+        rows.append(
+            [InlineKeyboardButton(texts.BUTTON_OPEN_CHAT, url=chat_url, style=Style.PRIMARY)]
+        )
     if mute_token:
         rows.append([_button(texts.BUTTON_MUTE, callbacks.mute(mute_token))])
     return InlineKeyboardMarkup([*rows, *CLOSE.inline_keyboard])
@@ -94,7 +104,9 @@ def without(markup: InlineKeyboardMarkup, data: str) -> InlineKeyboardMarkup:
 
 
 def copy_button(url: str) -> InlineKeyboardButton:
-    return InlineKeyboardButton(texts.BUTTON_COPY, copy_text=CopyTextButton(url))
+    return InlineKeyboardButton(
+        texts.BUTTON_COPY, copy_text=CopyTextButton(url), style=Style.PRIMARY
+    )
 
 
 def developer(contact_url: str | None) -> InlineKeyboardMarkup:
@@ -109,7 +121,7 @@ def created_link(url: str, token: str) -> InlineKeyboardMarkup:
         [
             [
                 copy_button(url),
-                _button(texts.BUTTON_DISABLE_LINK, callbacks.confirm_disable(token)),
+                _button(texts.BUTTON_DISABLE_LINK, callbacks.confirm_disable(token), Style.DANGER),
             ],
             [BACK_BUTTON],
         ]
@@ -147,7 +159,9 @@ def link_detail(
         [
             _button(texts.BUTTON_PREVIEW, callbacks.preview(ref.offset, ref.position, ref.token)),
             _button(
-                texts.BUTTON_DISABLE, callbacks.confirm_remove(ref.offset, ref.position, ref.token)
+                texts.BUTTON_DISABLE,
+                callbacks.confirm_remove(ref.offset, ref.position, ref.token),
+                Style.DANGER,
             ),
         ],
         [copy_button(url)],

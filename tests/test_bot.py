@@ -9,7 +9,7 @@ import pytest
 from telegram import Update
 
 from linkbot.app import build_application
-from linkbot.bot import callbacks, texts
+from linkbot.bot import callbacks, keyboards, texts
 from linkbot.bot.deps import Deps, get_deps
 from linkbot.config import Settings
 from linkbot.models import ContentType, CreateState, LinkMode
@@ -715,7 +715,7 @@ async def test_owner_is_told_who_opened_a_permanent_link(bot):
     assert texts.ONCE_CLOSED not in notice["text"]
     assert "parse_mode" not in notice
     assert buttons(notice) == [
-        {"text": texts.BUTTON_OPEN_CHAT, "url": f"tg://user?id={FRIEND}"},
+        {"text": texts.BUTTON_OPEN_CHAT, "url": f"tg://user?id={FRIEND}", "style": "primary"},
         {"text": texts.BUTTON_MUTE, "callback_data": callbacks.mute(token)},
         {"text": texts.BUTTON_CLOSE, "callback_data": callbacks.CLOSE},
     ]
@@ -1102,7 +1102,7 @@ async def test_a_link_can_be_named_right_after_its_content(bot):
     [asked] = ask_panels(bot)
     assert asked["text"] == f"{texts.SAVED}\n\n{texts.ASK_NAME}"
     assert buttons(asked) == [
-        {"text": texts.BUTTON_FINISH, "callback_data": callbacks.finish(token)}
+        {"text": texts.BUTTON_FINISH, "callback_data": callbacks.finish(token), "style": "success"}
     ]
 
     named = typed(bot, "  صور   الرحلة ")
@@ -1562,3 +1562,30 @@ async def test_an_unknown_preview_field_does_not_break_the_link(bot):
     await bot.command(FRIEND, f"/start {token}")
 
     assert bot.telegram.texts_to(FRIEND) == ["read https://example.com"]
+
+
+def test_buttons_are_coloured_by_what_they_do():
+    def styles(markup):
+        return {b.text: b.style for row in markup.inline_keyboard for b in row}
+
+    ref = callbacks.LinkRef(0, 0, "AbCdEfGh")
+    home = styles(keyboards.HOME)
+    assert home[texts.BUTTON_CREATE] == "success"
+    assert home[texts.BUTTON_MY_LINKS] == "primary"
+    assert home[texts.BUTTON_HELP] is None
+
+    created = styles(keyboards.created_link("https://t.me/b?start=x", "AbCdEfGh"))
+    assert created[texts.BUTTON_COPY] == "primary"
+    assert created[texts.BUTTON_DISABLE_LINK] == "danger"
+    assert created[texts.BUTTON_BACK] is None
+
+    detail = styles(keyboards.link_detail(ref, "https://t.me/b?start=x", False, True))
+    assert detail[texts.BUTTON_DISABLE] == "danger"
+    assert detail[texts.BUTTON_PREVIEW] is None
+
+    confirm = styles(keyboards.confirm_remove(ref))
+    assert confirm == {texts.BUTTON_CONFIRM_DISABLE: "danger", texts.BUTTON_CANCEL: None}
+    assert styles(keyboards.confirm_forget(1))[texts.BUTTON_FORGET] == "danger"
+    assert styles(keyboards.finish("AbCdEfGh"))[texts.BUTTON_FINISH] == "success"
+    notice = styles(keyboards.open_notice("tg://user?id=1", None))
+    assert notice == {texts.BUTTON_OPEN_CHAT: "primary", texts.BUTTON_CLOSE: None}
