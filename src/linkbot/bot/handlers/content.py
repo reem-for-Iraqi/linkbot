@@ -25,7 +25,7 @@ async def on_content(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     turn = await deps.sessions.begin_create(user.id, group, message.date.timestamp())
     state = turn.state
     if state is CreateState.DUPLICATE:
-        if album and await deps.albums.linked(album):
+        if album and not deps.albums.join(album, message) and await deps.albums.linked(album):
             await discard(message)
         return
     if state is CreateState.IGNORED:
@@ -46,7 +46,8 @@ async def on_content(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
 
     linked = False
     try:
-        linked = await _create(deps, context, message, user.id, turn.draft)
+        messages = await deps.albums.collect(album, message) if album else [message]
+        linked = await _create(deps, context, messages, user.id, turn.draft)
     finally:
         if album:
             deps.albums.settle(album, linked)
@@ -55,14 +56,14 @@ async def on_content(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
 async def _create(
     deps: Deps,
     context: ContextTypes.DEFAULT_TYPE,
-    message: Message,
+    messages: list[Message],
     user_id: int,
     draft: Draft,
 ) -> bool:
-    chat_id = message.chat_id
-    group = message.media_group_id
+    chat_id = messages[0].chat_id
+    group = messages[0].media_group_id
     try:
-        content = content_service.extract(message)
+        content = content_service.extract_album(messages)
     except ContentTooLong as exc:
         await _ask_again(deps, context, user_id, chat_id, draft, group, texts.too_long(exc))
         return False
@@ -83,11 +84,10 @@ async def _create(
         await _ask_again(deps, context, user_id, chat_id, draft, group, texts.FAILED)
         return False
 
-    await discard(message)
+    for message in messages:
+        await discard(message)
     extra = await deps.sessions.start_naming(user_id, token)
-    notes = [texts.SAVED]
-    if group:
-        notes.append(texts.ALBUM_NOTE)
+    notes = [texts.saved(content)]
     if extra:
         notes.append(texts.EXTRA_IGNORED)
     await _ask_name(deps, context, user_id, chat_id, token, *notes)

@@ -29,7 +29,7 @@ The quoted texts below are what the bot shows, in Arabic, with a translation in 
 - [ ] "إنشاء رابط", then "رابط دائم", and send a photo with a formatted caption (bold or italic), marked as a spoiler, with the caption above the photo.
 - [ ] Your photo is deleted and the bot asks for a name. Tap "إنشاء" (create): the link appears, and "نسخ الرابط" (copy link) really copies it.
 - [ ] Open the link from the second account: the photo arrives with the same formatting, hidden as a spoiler, caption on top, and is deleted after about five seconds.
-- [ ] Forward a channel post that has a link button and a hidden link to the bot as a new link, and open it from the second account: the link button is there, the hidden link works, and custom emoji show as custom emoji.
+- [ ] Forward a channel post that has a link button and a hidden link to the bot as a new link, and open it from the second account: the link button is there, the hidden link works, and custom emoji show as custom emoji (this needs the bot's owner to have Telegram Premium).
 - [ ] Make a link from a video with a custom cover: the second account sees the same cover.
 - [ ] Open it again: it arrives again.
 - [ ] In "روابطي" (my links), tap the link, then "معاينة" (preview): the content reaches you and is deleted after a few seconds.
@@ -63,7 +63,10 @@ The quoted texts below are what the bot shows, in Arabic, with a translation in 
 
 ## Edge cases
 
-- [ ] Send a photo album while creating: one link for one of the photos, and the rest of the album is deleted from the chat.
+- [ ] Send an album of three photos while creating: the bot says "تم حفظ الألبوم (3 عناصر)" (album saved, 3 items), and all three are deleted from the chat.
+- [ ] Open it from the second account: the three photos arrive as one album, in the same order, and all are deleted after about five seconds.
+- [ ] Repeat with an album of photos and videos, an album forwarded from a channel, and a live photo.
+- [ ] Send an album where one photo has a caption over 1024 characters: the bot names the item, and nothing is deleted from the chat.
 - [ ] Send a location or a contact while creating: "لا أستطيع تخزين هذا النوع" (I can't store this type), and the bot is still waiting for content.
 - [ ] Open any link 11 times within a minute: the "please wait" message appears.
 - [ ] `/disable` with a full link: "تم تعطيل الرابط" (link disabled).

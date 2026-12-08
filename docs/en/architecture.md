@@ -49,7 +49,12 @@ The interface: texts in `texts.py`, keyboards in `keyboards.py`, the `callback_d
 
 User sessions (whether the bot is waiting for content, and where the control message is) are interface state, so this layer uses `SessionRepository` directly rather than going through a service layer that would add nothing. Waiting for content ends after `AWAITING_TIMEOUT`, or on any command, including opening a link with `/start`, and when going back to the main menu. Content sent after it ends gets a reply saying why nothing was created: either "create a link first" or "the wait expired".
 
-`albums.py` remembers the outcome of each album for two minutes: the rest of an album is only deleted from the chat once a link has actually been created.
+`albums.py` gathers albums. Telegram sends each item of an album as its own update, all sharing a `media_group_id`, and the bot handles updates concurrently. Updates are handled concurrently, so `SessionRepository.begin_create` takes a lock that admits messages one at a time, in the order Telegram delivered them. That keeps "the first message" and "the first album" true when several arrive together. The first item of an album opens a basket and waits until `ALBUM_WAIT` seconds pass with no new item, ten seconds at most. While it waits, items of any other album are left out instead of taking its place. The other items join the basket as they arrive. The items are then put back in the order they were sent, by message id, and saved as one link.
+
+- **Storage.** An album is stored as content of type `album`, with each item's file, caption, formatting and spoiler setting in `meta`. The wipe statement clears `meta` along with everything else, so an album is wiped the same way as any other content.
+- **Sending.** It goes out with `sendMediaGroup`, and each message of the group gets its own deletion row. Telegram sends a group whole or not at all, so one-time links keep their rules. Albums cannot carry buttons, so link buttons are not kept for them.
+- **Refusals.** A caption over Telegram's limit refuses the whole album, names the item, and deletes nothing from the chat.
+- **Late items.** An item that arrives after the basket closed is left out. It is deleted from the chat if the link was made, and kept if it was not.
 
 `updates.py` pulls the message and user out of an update with guaranteed types. The filters ensure both are present; if they are somehow missing, the exception goes to the global error handler.
 
@@ -159,7 +164,7 @@ Everything the bot keeps in memory is bounded and cleaned up:
 |---|---|---|
 | `Throttle` | Times of recent requests per user, at most `DELIVERY_LIMIT` each | Old times on every request, idle users on every cleanup run |
 | `Notices` | Times of recent notices per owner, at most `NOTICE_LIMIT` each, and a count of the opens held back | Times like `Throttle`; the count when its summary is sent |
-| `Albums` | The outcome of each album | After two minutes |
+| `Albums` | Albums being gathered, and the outcome of each album | A basket as soon as gathering ends; outcomes and closed-album markers after two minutes, on the next album |
 | `Panel` | A lock per user | Each lock disappears by itself once nobody is using it (`WeakValueDictionary`) |
 | `DeletionService` | The current deletion job for each copy | When the job runs or is replaced |
 | `LinkService` | Links whose delivery is running | When the delivery ends, in `finally` |
@@ -181,7 +186,7 @@ These are deliberate limits that suit the size of the bot, not defects:
 - **One database connection.** Every query goes through one lock. That is enough for thousands of users, since each query takes a fraction of a millisecond.
 - **Rate limit in memory.** It resets on restart. That is fine, because its purpose is to stop bursts, not to keep an exact long-term count.
 - **Telegram's own limits:** about 30 messages per second for the whole bot, and no deleting messages after 48 hours.
-- **Album order is not guaranteed.** Telegram sends album items as separate updates, and the bot processes updates concurrently. The link is created for whichever item reaches processing first, which is usually the first one but not always.
+- **An album item can miss the album.** The bot waits `ALBUM_WAIT` seconds of quiet for the rest of an album. An item that Telegram delivers later than that, on a very slow connection, is left out of the link.
 
 ## Tests
 

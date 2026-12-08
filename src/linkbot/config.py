@@ -118,6 +118,7 @@ class Settings:
     notice_window: float = 60.0
 
     awaiting_timeout: float = HOUR
+    album_wait: float = 1.0
     disabled_retention_days: float = 30.0
     session_max_age: float = DAY
     housekeeping_interval: float = HOUR
@@ -221,6 +222,7 @@ RANGES: dict[str, tuple[float, float]] = {
     "notice_limit": (0, 10_000),
     "notice_window": (1, DAY),
     "awaiting_timeout": (60, 7 * DAY),
+    "album_wait": (0.01, 10),
     "disabled_retention_days": (0, 3_650),
     "session_max_age": (60, 365 * DAY),
     "housekeeping_interval": (60, DAY),

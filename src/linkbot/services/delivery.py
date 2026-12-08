@@ -97,12 +97,12 @@ class DeliveryService:
         return Delivery.SENT if result is _Send.SENT else Delivery.UNAVAILABLE
 
     async def _open_permanent(self, bot: Bot, chat_id: int, link: Link) -> Delivery:
-        result, message_id = await self._send(bot, chat_id, link)
+        result, message_ids = await self._send(bot, chat_id, link)
         if result in REFUSED:
             return REFUSED[result]
         if result is _Send.BROKEN:
             return Delivery.UNAVAILABLE
-        if message_id is None:
+        if not message_ids:
             return Delivery.TRY_AGAIN
 
         if await self._links.resolve(link.token) is None:
@@ -110,7 +110,8 @@ class DeliveryService:
                 "link %s was disabled mid-delivery, removing the copy now",
                 tokens.redact(link.token),
             )
-            await self._deletion.schedule(chat_id, message_id, delay=0)
+            for message_id in message_ids:
+                await self._deletion.schedule(chat_id, message_id, delay=0)
         return Delivery.SENT
 
     async def _open_once(self, bot: Bot, chat_id: int, user_id: int, link: Link) -> Delivery:
@@ -143,39 +144,41 @@ class DeliveryService:
             return Delivery.USED
         return Delivery.UNAVAILABLE
 
-    async def _send(self, bot: Bot, chat_id: int, link: Link) -> tuple[_Send, int | None]:
+    async def _send(self, bot: Bot, chat_id: int, link: Link) -> tuple[_Send, list[int]]:
         label = tokens.redact(link.token)
         try:
             sent = await self._sender.send(bot, chat_id, link.content, link.protected)
         except Forbidden:
             log.info("delivery to %s blocked by the recipient", chat_id)
-            return _Send.BLOCKED, None
+            return _Send.BLOCKED, []
         except RetryAfter as exc:
             log.warning("delivery of %s refused by flood control: %s", label, exc)
-            return _Send.BUSY, None
+            return _Send.BUSY, []
         except UnsupportedContent:
             log.error("link %s has an unusable content type", label)
-            return _Send.BROKEN, None
+            return _Send.BROKEN, []
         except BadRequest as exc:
             if "voice_messages_forbidden" in str(exc).lower():
                 log.info("%s does not accept voice or video messages", chat_id)
-                return _Send.NO_VOICE, None
+                return _Send.NO_VOICE, []
             log.error("telegram rejected the content of link %s: %s", label, exc)
-            return _Send.BROKEN, None
+            return _Send.BROKEN, []
         except NetworkError as exc:
             if isinstance(exc.__cause__, NEVER_LEFT):
                 log.warning("delivery of %s could not reach telegram: %s", label, exc)
-                return _Send.UNREACHABLE, None
+                return _Send.UNREACHABLE, []
             log.error(
                 "delivery of %s hit a network error (%s); if the message arrived "
                 "it has no deletion timer",
                 label,
                 exc,
             )
-            return _Send.UNCERTAIN, None
+            return _Send.UNCERTAIN, []
         except TelegramError as exc:
             log.warning("delivery of %s failed: %s", label, exc)
-            return _Send.UNCERTAIN, None
+            return _Send.UNCERTAIN, []
 
-        await self._deletion.schedule(chat_id, sent.message_id)
-        return _Send.SENT, sent.message_id
+        ids = [message.message_id for message in sent]
+        for message_id in ids:
+            await self._deletion.schedule(chat_id, message_id)
+        return _Send.SENT, ids

@@ -1,6 +1,6 @@
 from html import escape
 
-from linkbot.models import ContentTooLong, ContentType, Link, LinkMode, LinkSummary
+from linkbot.models import Content, ContentTooLong, ContentType, Link, LinkMode, LinkSummary
 from linkbot.services.links import DisableResult, QuotaProblem
 
 COMMANDS = (
@@ -50,6 +50,8 @@ TYPE_LABELS: dict[ContentType, str] = {
     ContentType.ANIMATION: "صورة متحركة",
     ContentType.VIDEO_NOTE: "رسالة فيديو",
     ContentType.STICKER: "ملصق",
+    ContentType.LIVE_PHOTO: "صورة حية",
+    ContentType.ALBUM: "ألبوم",
 }
 
 MODE_LABELS: dict[LinkMode, str] = {
@@ -93,8 +95,8 @@ CHOOSE_MODE = (
 )
 
 _KINDS = (
-    "نصًا أو صورة أو فيديو أو مقطعًا صوتيًا أو رسالة صوتية أو رسالة فيديو "
-    "أو صورة متحركة أو ملصقًا أو ملفًا"
+    "نصًا أو صورة أو صورة حية أو فيديو أو مقطعًا صوتيًا أو رسالة صوتية أو رسالة فيديو "
+    "أو صورة متحركة أو ملصقًا أو ملفًا أو ألبومًا"
 )
 
 _ACCEPTED = f"يقبل البوت {_KINDS}."
@@ -147,7 +149,6 @@ UNMUTED = "ستصلك إشعارات هذا الرابط"
 SAVED = "تم حفظ المحتوى."
 ASK_NAME = "أرسل اسمًا للرابط لتمييزه (اختياري)، أو اضغط «إنشاء» لعرض الرابط."
 NAME_NOT_TEXT = "الاسم يجب أن يكون نصًا."
-ALBUM_NOTE = "هذه مجموعة وسائط، فأنشأت الرابط لعنصر واحد منها فقط."
 EXTRA_IGNORED = "وصلني أكثر من رسالة، فأنشأت الرابط للأولى فقط، والبقية لم تُضف إليه."
 CONFIRM_DISABLE = (
     "سيتوقف الرابط عن العمل ويُحذف محتواه من البوت نهائيًا، ولا يمكن التراجع عن ذلك. هل تريد تعطيله؟"
@@ -210,7 +211,7 @@ def help_text(delete_after: float) -> str:
     )
     return "\n\n".join(
         (
-            "اضغط «إنشاء رابط» واختر نوعه، ثم أرسل رسالة واحدة تحمل المحتوى، وسمِّ الرابط إن أردت.",
+            "اضغط «إنشاء رابط» واختر نوعه، ثم أرسل رسالة واحدة أو ألبومًا، وسمِّ الرابط إن أردت.",
             "الرابط الدائم: في كل مرة يفتحه أحد يستلم نسخته الخاصة، وأحذف تلك "
             f"النسخة بعد {duration(delete_after)} تقريبًا.",
             "الرابط لمرة واحدة: أول ضغطة عليه تعطّله فورًا، حتى لو كانت منك، ثم أرسل "
@@ -227,6 +228,8 @@ def help_text(delete_after: float) -> str:
 
 def too_long(error: ContentTooLong) -> str:
     name = _FIELD_NAMES.get(error.field, error.field)
+    if error.item is not None:
+        name = f"{name} في العنصر {error.item}"
     return (
         f"عدد أحرف {name} {error.actual}، والحد الذي يسمح به تيليجرام {error.limit}. "
         "اختصره وأعد المحاولة."
@@ -262,6 +265,27 @@ def type_label(kind: ContentType) -> str:
     return TYPE_LABELS[kind]
 
 
+def content_label(content: Content) -> str:
+    if content.kind is ContentType.ALBUM:
+        return f"{TYPE_LABELS[ContentType.ALBUM]} ({items_label(_album_size(content))})"
+    return TYPE_LABELS[content.kind]
+
+
+def items_label(count: int) -> str:
+    return "عنصران" if count == 2 else f"{count} عناصر"
+
+
+def saved(content: Content) -> str:
+    if content.kind is ContentType.ALBUM:
+        return f"تم حفظ الألبوم ({items_label(_album_size(content))})."
+    return SAVED
+
+
+def _album_size(content: Content) -> int:
+    items = content.meta.get("items")
+    return len(items) if isinstance(items, list) else 0
+
+
 def mode_label(mode: LinkMode) -> str:
     return MODE_LABELS[mode]
 
@@ -291,7 +315,7 @@ def link_detail(number: int, link: Link, created: str, url: str, notified: bool 
     if link.name:
         lines.append(f"الاسم: {escape(link.name)}")
     lines += [
-        f"النوع: {type_label(link.content.kind)}",
+        f"النوع: {content_label(link.content)}",
         f"نوع الرابط: {mode_label(link.mode)}",
         f"تاريخ الإنشاء: {created}",
     ]
@@ -310,7 +334,7 @@ def link_opened(viewer: str, link: Link, created: str, delivered: bool) -> str:
         f"تم فتح الرابط من قِبل \u2068{viewer}\u2069",
         "",
         which,
-        f"النوع: {type_label(link.content.kind)}",
+        f"النوع: {content_label(link.content)}",
         f"تاريخ الإنشاء: {created}",
     ]
     if not delivered:
