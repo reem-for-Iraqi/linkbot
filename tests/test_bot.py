@@ -347,6 +347,37 @@ async def test_back_cancels_a_pending_create(bot):
     assert (await bot.deps.links.page(OWNER, 0)).total == 0
 
 
+async def test_back_while_waiting_returns_to_the_type_choice(bot):
+    await bot.press(OWNER, callbacks.CREATE)
+    await bot.press(OWNER, callbacks.create_with(LinkMode.ONCE, True))
+    waiting = bot.telegram.calls_to("editMessageText")[-1]
+    [back] = buttons(waiting)
+    assert back == {"text": texts.BUTTON_BACK, "callback_data": callbacks.create_lock(True)}
+
+    await bot.press(OWNER, back["callback_data"])
+    choose = bot.telegram.calls_to("editMessageText")[-1]
+    assert choose["text"] == texts.CHOOSE_MODE
+    assert texts.lock_button(True) in [b["text"] for b in buttons(choose)]
+
+    await bot.feed(bot.updates.text(OWNER, "too late"))
+    assert (await bot.deps.links.page(OWNER, 0)).total == 0
+
+
+async def test_back_after_a_rejected_message_keeps_the_lock(bot):
+    await bot.press(OWNER, callbacks.CREATE)
+    await bot.press(OWNER, callbacks.create_with(LinkMode.PERMANENT, True))
+    await bot.feed(bot.updates.photo(OWNER, caption="x" * 1100))
+
+    [asked] = [
+        params
+        for name, params in bot.telegram.calls
+        if texts.SEND_AGAIN in str(params.get("text", ""))
+    ]
+    assert buttons(asked) == [
+        {"text": texts.BUTTON_BACK, "callback_data": callbacks.create_lock(True)}
+    ]
+
+
 async def test_unknown_command(bot):
     await bot.command(OWNER, "/nonsense")
     assert bot.telegram.panel_texts()[-1] == texts.UNKNOWN_COMMAND
@@ -1008,8 +1039,9 @@ async def test_the_lock_starts_from_the_global_setting(make_bot):
 async def test_a_rejected_message_keeps_the_chosen_lock(bot):
     await bot.press(OWNER, callbacks.CREATE)
     await bot.press(OWNER, callbacks.create_with(LinkMode.ONCE, True))
-    await bot.feed(bot.updates.message(OWNER, text="x" * 5000))
-    await bot.feed(bot.updates.message(OWNER, text="short"))
+    await bot.feed(bot.updates.photo(OWNER, caption="x" * 1100))
+    assert (await bot.deps.links.page(OWNER, 0)).total == 0
+    await bot.feed(bot.updates.photo(OWNER, caption="short"))
 
     [link] = (await bot.deps.links.page(OWNER, 0)).items
     resolved = await bot.deps.links.resolve(link.token)

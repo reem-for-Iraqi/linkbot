@@ -36,6 +36,7 @@ The quoted texts below are what the bot shows, in Arabic, with a translation in 
 ## Locking saving and forwarding
 
 - [ ] "إنشاء رابط": the "قفل الحفظ والتوجيه" (lock saving and forwarding) button shows the value of `PROTECT_CONTENT`. Tap it and it flips.
+- [ ] Turn the lock on, pick a link type, then tap "رجوع" (back): you are back at the type choice with the lock still on, and a text you send now does not become a link.
 - [ ] With the lock on, create a link and open it from the second account: the copy cannot be forwarded or saved, and text cannot be copied.
 - [ ] In "روابطي", open that link's page: it says "الحفظ والتوجيه: مقفول" (saving and forwarding: locked). Tap the lock button, then open the link again from the second account: the copy can be forwarded now.
 
