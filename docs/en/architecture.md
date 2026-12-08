@@ -75,8 +75,6 @@ There is one small window this does not cover: between the copy arriving and its
 
 If a link is disabled while a copy is being sent, the bot checks again after sending and deletes the copy right away.
 
-Voice messages, videos, round videos and audio stay for `DELETE_AFTER` plus their length, up to one extra hour, so a 40 second voice note can be heard to the end before it is deleted. The rest of the content stays for `DELETE_AFTER`.
-
 When someone opens a link, the bot checks the time Telegram put on their `/start` message. If it is more than two minutes old, plus `CLOCK_SKEW_GRACE` in case the server clock is off, the bot was down when they tapped, so nothing is sent and they are asked to open the link again. This keeps a one-time link from being used up by a copy delivered hours later and deleted before anyone looks.
 
 If the recipient's privacy settings refuse voice and video messages from the bot, Telegram rejects the send with `VOICE_MESSAGES_FORBIDDEN`. Nothing arrived, so a one-time link stays valid and the recipient is told which setting to change.

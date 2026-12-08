@@ -32,7 +32,6 @@ The quoted texts below are what the bot shows, in Arabic, with a translation in 
 - [ ] Open it again: it arrives again.
 - [ ] In "روابطي" (my links), tap the link, then "معاينة" (preview): the content reaches you and is deleted after a few seconds.
 - [ ] Tap "تعطيل" (disable): the bot asks for confirmation. "إلغاء" (cancel) returns to the link page. Tap "تعطيل" again and "نعم، عطّله" (yes, disable it), then open the link from the second account: "هذا المحتوى غير متاح" (this content is not available).
-- [ ] Send a voice note of about 30 seconds as a link and open it from the second account: it stays long enough to be heard to the end.
 - [ ] Send any text to the bot without tapping "إنشاء رابط": the bot says to tap "إنشاء رابط" first.
 
 ## Names and open counts

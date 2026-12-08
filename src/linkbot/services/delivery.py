@@ -6,7 +6,7 @@ import httpx
 from telegram import Bot
 from telegram.error import BadRequest, Forbidden, NetworkError, RetryAfter, TelegramError
 
-from linkbot.models import Content, ContentType, Link, UnsupportedContent
+from linkbot.models import Link, UnsupportedContent
 from linkbot.services import tokens
 from linkbot.services.content import ContentSender
 from linkbot.services.deletion import DeletionService
@@ -40,9 +40,6 @@ class _Send(StrEnum):
 
 NOT_SENT = frozenset({_Send.BLOCKED, _Send.NO_VOICE, _Send.BUSY, _Send.UNREACHABLE})
 REFUSED = {_Send.BLOCKED: Delivery.BLOCKED, _Send.NO_VOICE: Delivery.NO_VOICE}
-PLAYABLE = frozenset(
-    {ContentType.VOICE, ContentType.VIDEO, ContentType.VIDEO_NOTE, ContentType.AUDIO}
-)
 ANNOUNCED = frozenset({Delivery.SENT, Delivery.ONCE_FAILED})
 
 OnOpened = Callable[[Link, bool], None]
@@ -180,11 +177,5 @@ class DeliveryService:
             log.warning("delivery of %s failed: %s", label, exc)
             return _Send.UNCERTAIN, None
 
-        lifetime = self._deletion.lifetime(_playback(link.content))
-        await self._deletion.schedule(chat_id, sent.message_id, lifetime)
+        await self._deletion.schedule(chat_id, sent.message_id)
         return _Send.SENT, sent.message_id
-
-
-def _playback(content: Content) -> float:
-    duration = content.meta.get("duration") if content.kind in PLAYABLE else None
-    return float(duration) if isinstance(duration, int | float) else 0.0

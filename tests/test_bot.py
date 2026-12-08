@@ -13,7 +13,6 @@ from linkbot.bot import callbacks, texts
 from linkbot.bot.deps import Deps, get_deps
 from linkbot.config import Settings
 from linkbot.models import ContentType, CreateState, LinkMode
-from linkbot.services.deletion import DeletionService
 from tests.fakes import FakeTelegram, Updates
 
 OWNER, FRIEND, STRANGER = 1, 2, 3
@@ -1271,7 +1270,7 @@ async def test_naming_a_link_that_is_gone(bot):
     assert bot.telegram.panel_texts()[-1] == texts.CREATE_FIRST
 
 
-async def test_voice_and_video_stay_until_they_can_be_played(bot):
+async def test_voice_is_deleted_on_the_usual_timer(bot):
     voice = {"file_id": "v", "file_unique_id": "uv", "duration": 40}
     token = await bot.create(OWNER, LinkMode.PERMANENT, voice=voice)
 
@@ -1280,15 +1279,7 @@ async def test_voice_and_video_stay_until_they_can_be_played(bot):
 
     rows = await bot.deps.db.fetch_all("SELECT delete_at FROM pending_deletions")
     [delete_at] = [r["delete_at"] for r in rows]
-    assert 44 <= delete_at - before <= 46
-
-
-def test_playback_time_is_capped(settings):
-    deletion = DeletionService(None, settings)
-    assert deletion.lifetime() == 5
-    assert deletion.lifetime(7200) == 5 + 3600
-    late = DeletionService(None, replace(settings, delete_after=47 * 3600))
-    assert late.lifetime(600) == 47 * 3600
+    assert 4 <= delete_at - before <= 6
 
 
 async def test_disabling_asks_first_from_the_created_panel(bot):
