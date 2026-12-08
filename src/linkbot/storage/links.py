@@ -96,6 +96,16 @@ class LinkRepository:
         )
         return changed > 0
 
+    async def set_name(self, token: str, owner_id: int, name: str) -> bool:
+        changed = await self._db.execute(
+            "UPDATE links SET name = ? WHERE token = ? AND owner_id = ? AND is_active = 1",
+            (name, token, owner_id),
+        )
+        return changed > 0
+
+    async def record_open(self, token: str) -> None:
+        await self._db.execute("UPDATE links SET opens = opens + 1 WHERE token = ?", (token,))
+
     async def claim(self, token: str) -> float | None:
         stamp = time.time()
         changed = await self._db.execute(
@@ -157,14 +167,18 @@ class LinkRepository:
 
     async def list_active(self, owner_id: int, limit: int, offset: int) -> list[LinkSummary]:
         rows = await self._db.fetch_all(
-            "SELECT token, content_type, created_at, mode FROM links "
+            "SELECT token, content_type, created_at, mode, name FROM links "
             "WHERE owner_id = ? AND is_active = 1 "
             "ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
             (owner_id, limit, offset),
         )
         return [
             LinkSummary(
-                r["token"], ContentType(r["content_type"]), r["created_at"], LinkMode(r["mode"])
+                r["token"],
+                ContentType(r["content_type"]),
+                r["created_at"],
+                LinkMode(r["mode"]),
+                r["name"],
             )
             for r in rows
         ]
@@ -184,7 +198,7 @@ class LinkRepository:
         return await self._db.execute("DELETE FROM creations WHERE created_at < ?", (cutoff,))
 
 
-_WIPE = "file_id = NULL, text = NULL, entities = NULL, meta = NULL"
+_WIPE = "file_id = NULL, text = NULL, entities = NULL, meta = NULL, name = NULL"
 _HAS = "(file_id IS NOT NULL OR text IS NOT NULL OR entities IS NOT NULL OR meta IS NOT NULL)"
 
 
@@ -219,4 +233,6 @@ def _to_link(row: sqlite3.Row, protect_by_default: bool) -> Link:
         mode=LinkMode(row["mode"]),
         muted=bool(row["muted"]),
         protected=protect_by_default if row["protected"] is None else bool(row["protected"]),
+        name=row["name"],
+        opens=row["opens"],
     )

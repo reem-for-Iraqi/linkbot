@@ -90,6 +90,15 @@ PRAGMA user_version = 9;
 """
 )
 
+V10 = (
+    V9.replace("PRAGMA user_version = 9;", "")
+    + """
+ALTER TABLE links ADD COLUMN protected INTEGER;
+ALTER TABLE sessions ADD COLUMN create_protected INTEGER;
+PRAGMA user_version = 10;
+"""
+)
+
 SAMPLE_ROWS = """
 INSERT INTO links (token, owner_id, content_type, text, created_at)
     VALUES ('activeToken1', 7, 'text', 'keep me', CAST(strftime('%s', 'now') AS REAL));
@@ -99,7 +108,7 @@ INSERT INTO pending_deletions (chat_id, message_id, delete_at) VALUES (1, 2, 150
 """
 
 BEFORE_V8 = {"pre-v5": PRE_V5, "v5": V5, "v6": V6, "v7": V7}
-HISTORY = BEFORE_V8 | {"v8": V8, "v9": V9}
+HISTORY = BEFORE_V8 | {"v8": V8, "v9": V9, "v10": V10}
 
 
 def shape(conn: sqlite3.Connection) -> dict[str, object]:

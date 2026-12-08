@@ -43,6 +43,7 @@ def register(app: BotApplication) -> None:
             CallbackQueryHandler(links.on_remove, pattern=callbacks.REMOVE_PATTERN),
             CallbackQueryHandler(links.on_disable, pattern=callbacks.DISABLE_PATTERN),
             CallbackQueryHandler(links.on_mute, pattern=callbacks.MUTE_PATTERN),
+            CallbackQueryHandler(content.on_finish, pattern=callbacks.FINISH_PATTERN),
             CallbackQueryHandler(links.on_toggle_notices, pattern=callbacks.NOTICES_PATTERN),
             CallbackQueryHandler(links.on_toggle_protect, pattern=callbacks.PROTECT_PATTERN),
             CallbackQueryHandler(menu.on_stale_button),

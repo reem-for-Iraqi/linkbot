@@ -67,14 +67,8 @@ class Notices:
         if not isinstance(opening, Opening):
             return
         link, viewer = opening.link, opening.viewer
-        text = texts.link_opened(
-            viewer.full_name,
-            link.content.kind,
-            views.format_time(link.created_at, self._settings.timezone),
-            link.token,
-            link.single_use,
-            opening.delivered,
-        )
+        created = views.format_time(link.created_at, self._settings.timezone)
+        text = texts.link_opened(viewer.full_name, link, created, opening.delivered)
         mute = None if link.single_use else link.token
         attempts = [(text, keyboards.open_notice(f"tg://user?id={viewer.id}", mute))]
         if viewer.username:

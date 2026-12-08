@@ -41,6 +41,10 @@ def choose_mode(protected: bool) -> InlineKeyboardMarkup:
     )
 
 
+def finish(token: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([[_button(texts.BUTTON_FINISH, callbacks.finish(token))]])
+
+
 def back_to_mode(protected: bool) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([[_button(texts.BUTTON_BACK, callbacks.create_lock(protected))]])
 
@@ -97,7 +101,7 @@ def links_page(page: LinksPage) -> InlineKeyboardMarkup:
     rows = [
         [
             _button(
-                texts.link_button(page.offset + position + 1),
+                texts.list_button(page.offset + position + 1, item),
                 callbacks.view(page.offset, position, item.token),
             )
         ]

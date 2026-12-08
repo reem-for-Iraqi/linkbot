@@ -1,4 +1,6 @@
-from linkbot.models import ContentTooLong, ContentType, Draft, LinkMode
+from html import escape
+
+from linkbot.models import ContentTooLong, ContentType, Link, LinkMode, LinkSummary
 from linkbot.services.links import DisableResult, QuotaProblem
 
 COMMANDS = (
@@ -29,6 +31,7 @@ BUTTON_OPEN_CHAT = "فتح المحادثة"
 BUTTON_CLOSE = "إغلاق"
 BUTTON_MUTE = "كتم إشعارات الرابط"
 BUTTON_UNMUTE = "تفعيل الإشعارات"
+BUTTON_FINISH = "إنشاء"
 
 DEVELOPER_LINKS = (
     ("عبق الحياة", "https://t.me/Rio_Ayham"),
@@ -132,6 +135,9 @@ ONCE_UNSURE = (
 )
 MUTED = "لن تصلك إشعارات هذا الرابط"
 UNMUTED = "ستصلك إشعارات هذا الرابط"
+ASK_NAME = "أرسل اسمًا للرابط لتمييزه (اختياري)."
+NAME_NOT_TEXT = "أرسل الاسم نصًا، أو اضغط «إنشاء» دون اسم."
+ALBUM_NOTE = "هذه مجموعة وسائط، وقد أنشأت رابطًا للعنصر الأول فقط."
 LOCKED = "لن يستطيع أحد حفظ محتوى هذا الرابط أو توجيهه"
 UNLOCKED = "أصبح حفظ محتوى هذا الرابط وتوجيهه مسموحًا"
 
@@ -190,7 +196,7 @@ def help_text(delete_after: float) -> str:
     )
     return "\n\n".join(
         (
-            "اضغط «إنشاء رابط» واختر نوعه، ثم أرسل رسالة واحدة تحمل المحتوى.",
+            "اضغط «إنشاء رابط» واختر نوعه، ثم أرسل رسالة واحدة تحمل المحتوى، وسمِّ الرابط إن أردت.",
             "الرابط الدائم: في كل مرة يفتحه أحد يستلم نسخته الخاصة، وأحذف تلك "
             f"النسخة بعد {duration(delete_after)} تقريبًا.",
             "الرابط لمرة واحدة: أول ضغطة عليه تعطّله فورًا، حتى لو كانت منك، ثم أرسل "
@@ -219,18 +225,25 @@ def protection_line(protected: bool) -> str:
     return f"الحفظ والتوجيه: {'مقفول' if protected else 'مسموح'}"
 
 
-def link_created(url: str, draft: Draft, from_album: bool) -> str:
-    if draft.mode == LinkMode.ONCE:
+def ask_name(from_album: bool) -> str:
+    return f"{ALBUM_NOTE}\n\n{ASK_NAME}" if from_album else ASK_NAME
+
+
+def name_too_long(limit: int) -> str:
+    return f"الاسم أطول من {limit} حرفًا. اختصره، أو اضغط «إنشاء» دون اسم."
+
+
+def link_created(url: str, link: Link) -> str:
+    if link.single_use:
         text = (
             f"تم إنشاء رابط لمرة واحدة:\n\n<code>{url}</code>\n\n"
             "لا تفتحه بنفسك، أول ضغطة عليه تستهلكه."
         )
     else:
         text = f"تم إنشاء الرابط:\n\n<code>{url}</code>"
-    text += f"\n\n{protection_line(draft.protected)}"
-    if from_album:
-        text += "\n\nهذه مجموعة وسائط، وقد أنشأت رابطًا للعنصر الأول فقط."
-    return text
+    lines = [f"الاسم: {escape(link.name)}"] if link.name else []
+    lines.append(protection_line(link.protected))
+    return "\n\n".join([text, "\n".join(lines)])
 
 
 def type_label(kind: ContentType) -> str:
@@ -249,49 +262,48 @@ def links_header(total: int) -> str:
     return f"الروابط النشطة: {total}"
 
 
-def links_row(number: int, kind: ContentType, mode: LinkMode, created: str) -> str:
-    label = type_label(kind)
-    if mode == LinkMode.ONCE:
-        label += f"، {mode_label(mode)}"
-    return f"{number}. {label} — {created}"
+def links_row(number: int, item: LinkSummary, created: str) -> str:
+    parts = [item.name] if item.name else []
+    parts.append(type_label(item.kind))
+    if item.mode == LinkMode.ONCE:
+        parts.append(mode_label(item.mode))
+    return f"{number}. {'، '.join(parts)} — {created}"
 
 
-def link_detail(
-    number: int,
-    kind: ContentType,
-    mode: LinkMode,
-    created: str,
-    url: str,
-    protected: bool,
-    notified: bool | None,
-) -> str:
-    lines = [
-        link_button(number),
-        "",
-        f"النوع: {type_label(kind)}",
-        f"الصلاحية: {mode_label(mode)}",
+def list_button(number: int, item: LinkSummary) -> str:
+    return f"{link_button(number)} · {item.name or type_label(item.kind)}"
+
+
+def link_detail(number: int, link: Link, created: str, url: str, notified: bool | None) -> str:
+    lines = [link_button(number), ""]
+    if link.name:
+        lines.append(f"الاسم: {escape(link.name)}")
+    lines += [
+        f"النوع: {type_label(link.content.kind)}",
+        f"الصلاحية: {mode_label(link.mode)}",
         f"التاريخ: {created}",
-        protection_line(protected),
     ]
+    if not link.single_use:
+        lines.append(f"مرات الفتح: {link.opens}")
+    lines.append(protection_line(link.protected))
     if notified is not None:
         lines.append(f"الإشعارات: {'مفعّلة' if notified else 'مكتومة'}")
     lines += ["", f"<code>{url}</code>"]
     return "\n".join(lines)
 
 
-def link_opened(
-    name: str, kind: ContentType, created: str, token: str, single_use: bool, delivered: bool
-) -> str:
+def link_opened(viewer: str, link: Link, created: str, delivered: bool) -> str:
+    which = f"الرابط: \u2068{link.name}\u2069" if link.name else f"الرمز: {link.token[:4]}…"
     lines = [
-        f"تم فتح الرابط من قِبل \u2068{name}\u2069",
+        f"تم فتح الرابط من قِبل \u2068{viewer}\u2069",
         "",
-        f"النوع: {type_label(kind)}",
-        f"الرمز: {token[:4]}…",
+        which,
+        f"النوع: {type_label(link.content.kind)}",
         f"التاريخ: {created}",
     ]
     if not delivered:
         lines += ["", ONCE_UNSURE]
-    elif single_use:
+    elif link.single_use:
         lines += ["", ONCE_CLOSED]
     return "\n".join(lines)
 

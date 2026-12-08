@@ -66,7 +66,7 @@ async def on_disable(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     query, user = query_from(update)
     deps = get_deps(context)
 
-    result = await deps.links.disable(callbacks.parse_disable(query.data), user.id)
+    result = await deps.links.disable(callbacks.parse_token(query.data), user.id)
     await answer(query, texts.DISABLE_TOAST[result])
     if result is not DisableResult.NOT_FOUND:
         await deps.panel.edit(query, user.id, texts.LINK_DISABLED, keyboards.BACK)
@@ -91,7 +91,7 @@ async def on_mute(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query, user = query_from(update)
     deps = get_deps(context)
 
-    token = callbacks.parse_mute(query.data)
+    token = callbacks.parse_token(query.data)
     muted = await deps.links.set_muted(token, user.id, True)
     await answer(query, texts.MUTED if muted else texts.LINK_GONE)
 

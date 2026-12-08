@@ -92,6 +92,16 @@ A click by the owner burns the link like anyone else's. The "معاينة" (prev
 
 When the owner disables any link, permanent or one-time, its content is wiped in the same statement that disables it. Someone who opens a one-time link that its owner disabled before it was used sees "not available", not "already used".
 
+## Link names and open counts
+
+After the content is accepted, the link already exists and the bot asks for an optional name. The session remembers which link is waiting for one (`naming_token`), so the next plain text message becomes its name, and "إنشاء" (create) skips it. A command, a new album or the session expiring ends the step. The rest of the album that made the link does not.
+
+- Whitespace is collapsed and the name is limited to 32 characters.
+- It is escaped in the panels that use HTML and sent as plain text, isolated with FSI/PDI, in notices.
+- A name can say who the content is for, so it is wiped in the same statement as the content: when a link is disabled, used up, or forgotten.
+
+`opens` counts copies delivered to people other than the owner. The owner's own opens and previews are not counted. Counting happens after delivery, and if it fails the error is logged and the delivery is unaffected. One-time links do not show a count.
+
 ## Locking saving and forwarding
 
 Telegram takes `protect_content` with every message a bot sends, so the lock is stored per link in the `protected` column and passed to each send, previews included. The creation screen has a switch that starts at `PROTECT_CONTENT`; its state travels in the buttons' callback data, so flipping it stores nothing. Picking a link type saves the choice in the session with the type, and the link is created with it. The link page in "روابطي" flips it later, and the change applies to the next copy sent; copies already delivered keep what they were sent with.

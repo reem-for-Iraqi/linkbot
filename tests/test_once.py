@@ -313,3 +313,13 @@ async def test_an_unsure_one_time_delivery_is_reported_to_the_owner(links, deliv
     result = await delivery.open_link(FakeBot(error), 10, 10, token, on_opened=record)
     assert result is Delivery.ONCE_FAILED
     assert seen == [False]
+
+
+async def test_using_a_one_time_link_wipes_its_name(links, delivery, db):
+    token = await links.create(1, SECRET, LinkMode.ONCE)
+    assert await links.set_name(token, 1, "for Sara")
+
+    assert await delivery.open_link(FakeBot(), 10, 10, token) is Delivery.SENT
+
+    row = await db.fetch_one("SELECT name FROM links WHERE token = ?", (token,))
+    assert row["name"] is None

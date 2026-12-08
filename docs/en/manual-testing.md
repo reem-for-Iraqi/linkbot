@@ -27,11 +27,19 @@ The quoted texts below are what the bot shows, in Arabic, with a translation in 
 ## Permanent link
 
 - [ ] "إنشاء رابط", then "رابط دائم", and send a photo with a formatted caption (bold or italic), marked as a spoiler, with the caption above the photo.
-- [ ] Your photo is deleted and the link appears, and "نسخ الرابط" (copy link) really copies it.
+- [ ] Your photo is deleted and the bot asks for a name. Tap "إنشاء" (create): the link appears, and "نسخ الرابط" (copy link) really copies it.
 - [ ] Open the link from the second account: the photo arrives with the same formatting, hidden as a spoiler, caption on top, and is deleted after about five seconds.
 - [ ] Open it again: it arrives again.
 - [ ] In "روابطي" (my links), tap the link, then "معاينة" (preview): the content reaches you and is deleted after a few seconds.
 - [ ] Tap "تعطيل" (disable), then open the link from the second account: "هذا المحتوى غير متاح" (this content is not available).
+
+## Names and open counts
+
+- [ ] Create a link: after the content you get "أرسل اسمًا للرابط لتمييزه (اختياري)" (send a name for the link, optional) with an "إنشاء" (create) button.
+- [ ] Send a name: your message is deleted and the link appears with "الاسم:" (name). In "روابطي" its button shows the name, and the notice when someone opens it shows the name instead of the token.
+- [ ] Create another link and tap "إنشاء" without a name: the link appears, and a text you send afterwards does not rename it.
+- [ ] Send a name longer than 32 characters: the bot asks for a shorter one.
+- [ ] Open a permanent link twice from the second account and once from yours: its page says "مرات الفتح: 2" (opens: 2).
 
 ## Locking saving and forwarding
 

@@ -17,6 +17,7 @@ PREVIEW_PATTERN = r"^p:\d+:\d+:"
 REMOVE_PATTERN = r"^d:\d+:"
 DISABLE_PATTERN = r"^disable:"
 MUTE_PATTERN = r"^mute:"
+FINISH_PATTERN = r"^finish:"
 NOTICES_PATTERN = r"^n:\d+:\d+:"
 PROTECT_PATTERN = r"^l:\d+:\d+:"
 
@@ -68,6 +69,10 @@ def mute(token: str) -> str:
     return f"mute:{token}"
 
 
+def finish(token: str) -> str:
+    return f"finish:{token}"
+
+
 def toggle_notices(offset: int, position: int, token: str) -> str:
     return f"n:{offset}:{position}:{token}"
 
@@ -116,11 +121,7 @@ def parse_remove(data: str | None) -> tuple[int, str] | None:
     return _non_negative(parts[1]) or 0, parts[2]
 
 
-def parse_disable(data: str | None) -> str:
-    return (data or "").partition(":")[2]
-
-
-def parse_mute(data: str | None) -> str:
+def parse_token(data: str | None) -> str:
     return (data or "").partition(":")[2]
 
 

@@ -65,6 +65,8 @@ class Link:
     mode: LinkMode = LinkMode.PERMANENT
     muted: bool = False
     protected: bool = False
+    name: str | None = None
+    opens: int = 0
 
     @property
     def single_use(self) -> bool:
@@ -77,6 +79,7 @@ class LinkSummary:
     kind: ContentType
     created_at: float
     mode: LinkMode
+    name: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

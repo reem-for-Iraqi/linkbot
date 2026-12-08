@@ -74,9 +74,17 @@ class DeliveryService:
         else:
             result = await self._open_permanent(bot, chat_id, link)
 
+        if result is Delivery.SENT and user_id != link.owner_id:
+            await self._count_open(link.token)
         if on_opened is not None and result in ANNOUNCED:
             on_opened(link, result is Delivery.SENT)
         return result
+
+    async def _count_open(self, token: str) -> None:
+        try:
+            await self._links.record_open(token)
+        except Exception:
+            log.exception("could not count an open of %s", tokens.redact(token))
 
     async def preview(self, bot: Bot, chat_id: int, link: Link) -> bool:
         if not self._throttle.allow(link.owner_id):

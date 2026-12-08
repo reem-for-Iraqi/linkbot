@@ -20,7 +20,7 @@ def links_page(page: LinksPage, tz: ZoneInfo | None) -> View:
         return texts.NO_LINKS, keyboards.BACK
 
     rows = [
-        texts.links_row(number, item.kind, item.mode, format_time(item.created_at, tz))
+        texts.links_row(number, item, format_time(item.created_at, tz))
         for number, item in enumerate(page.items, start=page.offset + 1)
     ]
     text = "\n".join([texts.links_header(page.total), "", *rows])
@@ -30,7 +30,9 @@ def links_page(page: LinksPage, tz: ZoneInfo | None) -> View:
 def link_detail(link: Link, ref: LinkRef, url: str, tz: ZoneInfo | None, notices: bool) -> View:
     notified = None if link.single_use or not notices else not link.muted
     created = format_time(link.created_at, tz)
-    text = texts.link_detail(
-        ref.number, link.content.kind, link.mode, created, url, link.protected, notified
-    )
+    text = texts.link_detail(ref.number, link, created, url, notified)
     return text, keyboards.link_detail(ref, url, link.protected, notified)
+
+
+def created_link(link: Link, url: str) -> View:
+    return texts.link_created(url, link), keyboards.created_link(url, link.token)

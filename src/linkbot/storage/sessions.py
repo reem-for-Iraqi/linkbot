@@ -26,6 +26,7 @@ class SessionRepository:
                 tx,
                 user_id,
                 awaiting=1,
+                naming_token=None,
                 create_mode=str(mode),
                 create_protected=int(protected),
                 last_group=rejected_group,
@@ -34,7 +35,17 @@ class SessionRepository:
         )
 
     async def clear_awaiting(self, user_id: int) -> None:
-        await self._db.transact(lambda tx: _upsert(tx, user_id, awaiting=0))
+        await self._db.transact(lambda tx: _upsert(tx, user_id, awaiting=0, naming_token=None))
+
+    async def start_naming(self, user_id: int, token: str) -> None:
+        await self._db.transact(lambda tx: _upsert(tx, user_id, naming_token=token))
+
+    async def naming(self, user_id: int) -> str | None:
+        row = await self._db.fetch_one(
+            "SELECT naming_token FROM sessions WHERE user_id = ? AND updated_at >= ?",
+            (user_id, time.time() - self._awaiting_timeout),
+        )
+        return row["naming_token"] if row else None
 
     async def set_panel(self, user_id: int, chat_id: int | None, message_id: int | None) -> None:
         await self._db.transact(
@@ -92,7 +103,7 @@ def _begin_create(
         if row and row["awaiting"]:
             _upsert(tx, user_id, awaiting=0)
         if group:
-            _upsert(tx, user_id, last_group=group, group_accepted=0)
+            _upsert(tx, user_id, last_group=group, group_accepted=0, naming_token=None)
         return CreateState.IDLE, draft
 
     _upsert(tx, user_id, awaiting=0, last_group=group, group_accepted=1)

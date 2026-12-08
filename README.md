@@ -11,6 +11,8 @@ There are two kinds of links:
 
 Each link can lock saving and forwarding, so the person who opens it cannot keep or pass on the copy from inside Telegram. The owner picks this when creating the link and can change it later.
 
+After sending the content, the owner can send a short name to tell the link apart, or tap "إنشاء" (create) to skip it. The name shows in "روابطي" (my links) and in open notices, and each link's page shows how many times other people opened it.
+
 Whenever someone opens a link, the owner gets a short notice with that person's name and buttons to open a chat with them, mute that link, or dismiss the notice. The chat button is missing when the person's privacy settings forbid it and they have no username. For a one-time link the notice also confirms that the link is disabled and its content wiped. If a link is opened faster than the owner can read, notices pause and a single message later says how many opens were left out.
 
 It handles text, photos, videos, audio, voice messages, animations, video notes, stickers and files, and keeps text formatting, captions, media spoilers and captions placed above the media.

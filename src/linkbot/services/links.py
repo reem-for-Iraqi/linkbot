@@ -12,6 +12,11 @@ log = logging.getLogger(__name__)
 
 TOKEN_ATTEMPTS = 5
 STALE_CLAIM_AFTER = 300
+NAME_LIMIT = 32
+
+
+def clean_name(raw: str) -> str:
+    return " ".join(raw.split())
 
 
 class DisableResult(StrEnum):
@@ -91,6 +96,12 @@ class LinkService:
 
     async def set_protected(self, token: str, owner_id: int, protected: bool) -> bool:
         return tokens.is_valid(token) and await self._repo.set_protected(token, owner_id, protected)
+
+    async def set_name(self, token: str, owner_id: int, name: str) -> bool:
+        return tokens.is_valid(token) and await self._repo.set_name(token, owner_id, name)
+
+    async def record_open(self, token: str) -> None:
+        await self._repo.record_open(token)
 
     async def claim(self, token: str) -> Claim | None:
         stamp = await self._repo.claim(token)
