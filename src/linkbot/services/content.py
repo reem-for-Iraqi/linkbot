@@ -117,16 +117,17 @@ def _load_entities(raw: list[dict[str, Any]] | None, bot: Bot) -> list[MessageEn
 
 class ContentSender:
     def __init__(self, settings: Settings) -> None:
-        self._protect = settings.protect_content
         self._max_retries = settings.send_max_retries
         self._retry_cap = settings.send_retry_cap
 
-    async def send(self, bot: Bot, chat_id: int, content: Content) -> Message:
+    async def send(
+        self, bot: Bot, chat_id: int, content: Content, protected: bool = False
+    ) -> Message:
         entities = _load_entities(content.entities, bot)
         retries = 0
         while True:
             try:
-                return await self._dispatch(bot, chat_id, content, entities)
+                return await self._dispatch(bot, chat_id, content, entities, protected)
             except RetryAfter as exc:
                 wait = retry_after_seconds(exc)
                 retries += 1
@@ -146,8 +147,9 @@ class ContentSender:
         chat_id: int,
         content: Content,
         entities: list[MessageEntity] | None,
+        protected: bool,
     ) -> Message:
-        base: dict[str, Any] = {"chat_id": chat_id, "protect_content": self._protect}
+        base: dict[str, Any] = {"chat_id": chat_id, "protect_content": protected}
         kind = content.kind
 
         if kind is ContentType.TEXT:

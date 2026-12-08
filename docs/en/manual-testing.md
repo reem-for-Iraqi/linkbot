@@ -33,6 +33,12 @@ The quoted texts below are what the bot shows, in Arabic, with a translation in 
 - [ ] In "روابطي" (my links), tap the link, then "معاينة" (preview): the content reaches you and is deleted after a few seconds.
 - [ ] Tap "تعطيل" (disable), then open the link from the second account: "هذا المحتوى غير متاح" (this content is not available).
 
+## Locking saving and forwarding
+
+- [ ] "إنشاء رابط": the "قفل الحفظ والتوجيه" (lock saving and forwarding) button shows the value of `PROTECT_CONTENT`. Tap it and it flips.
+- [ ] With the lock on, create a link and open it from the second account: the copy cannot be forwarded or saved, and text cannot be copied.
+- [ ] In "روابطي", open that link's page: it says "الحفظ والتوجيه: مقفول" (saving and forwarding: locked). Tap the lock button, then open the link again from the second account: the copy can be forwarded now.
+
 ## One-time link
 
 - [ ] Create a one-time link for a text and check that the confirmation warns you not to open it yourself.

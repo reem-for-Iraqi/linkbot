@@ -63,7 +63,7 @@ class Harness:
 
     async def create(self, user_id: int, mode: LinkMode, **message: Any) -> str:
         await self.press(user_id, callbacks.CREATE)
-        await self.press(user_id, callbacks.create_with(mode))
+        await self.press(user_id, callbacks.create_with(mode, False))
         await self.feed(self.updates.message(user_id, **message))
         page = await self.deps.links.page(user_id, 0)
         return page.items[0].token
@@ -168,7 +168,7 @@ async def test_content_without_create_shows_welcome(bot):
 
 async def test_unsupported_content_asks_again(bot):
     await bot.press(OWNER, callbacks.CREATE)
-    await bot.press(OWNER, callbacks.create_with(LinkMode.PERMANENT))
+    await bot.press(OWNER, callbacks.create_with(LinkMode.PERMANENT, False))
     await bot.feed(bot.updates.message(OWNER, location={"latitude": 1.0, "longitude": 2.0}))
 
     assert texts.UNSUPPORTED in bot.telegram.panel_texts()[-1]
@@ -179,7 +179,7 @@ async def test_unsupported_content_asks_again(bot):
 
 async def test_long_caption_asks_again_with_same_mode(bot):
     await bot.press(OWNER, callbacks.CREATE)
-    await bot.press(OWNER, callbacks.create_with(LinkMode.ONCE))
+    await bot.press(OWNER, callbacks.create_with(LinkMode.ONCE, False))
     await bot.feed(bot.updates.photo(OWNER, caption="x" * 1100))
     assert "1100" in bot.telegram.panel_texts()[-1]
 
@@ -190,7 +190,7 @@ async def test_long_caption_asks_again_with_same_mode(bot):
 
 async def test_album_makes_one_link_and_removes_the_rest(bot):
     await bot.press(OWNER, callbacks.CREATE)
-    await bot.press(OWNER, callbacks.create_with(LinkMode.PERMANENT))
+    await bot.press(OWNER, callbacks.create_with(LinkMode.PERMANENT, False))
     bot.telegram.clear()
     album = [bot.updates.photo(OWNER, f, media_group_id="album-1") for f in ("a", "b", "c")]
     for item in album:
@@ -205,7 +205,7 @@ async def test_quota_blocks_creation(make_bot):
     harness = await make_bot(max_links_per_user=1)
     await harness.create(OWNER, LinkMode.PERMANENT, text="first")
     await harness.press(OWNER, callbacks.CREATE)
-    await harness.press(OWNER, callbacks.create_with(LinkMode.PERMANENT))
+    await harness.press(OWNER, callbacks.create_with(LinkMode.PERMANENT, False))
     await harness.feed(harness.updates.text(OWNER, "second"))
 
     assert harness.telegram.panel_texts()[-1] == texts.QUOTA["too_many_active"]
@@ -331,17 +331,17 @@ async def test_menu_navigation(bot):
 
     edited = bot.telegram.edited_texts()
     assert edited == [
-        texts.help_text(5, False),
+        texts.help_text(5),
         texts.DEVELOPER,
         texts.CHOOSE_MODE,
         texts.welcome(5),
     ]
-    assert bot.telegram.panel_texts()[-1] == texts.help_text(5, False)
+    assert bot.telegram.panel_texts()[-1] == texts.help_text(5)
 
 
 async def test_back_cancels_a_pending_create(bot):
     await bot.press(OWNER, callbacks.CREATE)
-    await bot.press(OWNER, callbacks.create_with(LinkMode.PERMANENT))
+    await bot.press(OWNER, callbacks.create_with(LinkMode.PERMANENT, False))
     await bot.press(OWNER, callbacks.HOME)
     await bot.feed(bot.updates.text(OWNER, "too late"))
     assert (await bot.deps.links.page(OWNER, 0)).total == 0
@@ -447,7 +447,7 @@ async def test_concurrent_commands_leave_exactly_one_panel(bot):
 
 async def test_concurrent_album_items_make_one_link(bot):
     await bot.press(OWNER, callbacks.CREATE)
-    await bot.press(OWNER, callbacks.create_with(LinkMode.PERMANENT))
+    await bot.press(OWNER, callbacks.create_with(LinkMode.PERMANENT, False))
     album = [bot.updates.photo(OWNER, str(n), media_group_id="g") for n in range(4)]
 
     await asyncio.gather(*(bot.feed(item) for item in album))
@@ -466,7 +466,7 @@ async def test_album_sent_while_idle_is_not_deleted(bot):
 
 async def test_rejected_album_does_not_turn_into_a_link(bot):
     await bot.press(OWNER, callbacks.CREATE)
-    await bot.press(OWNER, callbacks.create_with(LinkMode.PERMANENT))
+    await bot.press(OWNER, callbacks.create_with(LinkMode.PERMANENT, False))
     await bot.feed(bot.updates.photo(OWNER, "a", media_group_id="g", caption="x" * 2000))
     await bot.feed(bot.updates.photo(OWNER, "b", media_group_id="g"))
     assert (await bot.deps.links.page(OWNER, 0)).total == 0
@@ -478,7 +478,7 @@ async def test_rejected_album_does_not_turn_into_a_link(bot):
 async def test_other_commands_cancel_a_pending_create(bot):
     for command in ("/help", "/links", "/disable", "/forget", "/nonsense"):
         await bot.press(OWNER, callbacks.CREATE)
-        await bot.press(OWNER, callbacks.create_with(LinkMode.PERMANENT))
+        await bot.press(OWNER, callbacks.create_with(LinkMode.PERMANENT, False))
         await bot.command(OWNER, command)
         await bot.feed(bot.updates.text(OWNER, "should not become a link"))
     assert (await bot.deps.links.page(OWNER, 0)).total == 0
@@ -487,7 +487,7 @@ async def test_other_commands_cancel_a_pending_create(bot):
 async def test_create_expires(make_bot):
     harness = await make_bot(awaiting_timeout=60)
     await harness.press(OWNER, callbacks.CREATE)
-    await harness.press(OWNER, callbacks.create_with(LinkMode.PERMANENT))
+    await harness.press(OWNER, callbacks.create_with(LinkMode.PERMANENT, False))
     await harness.deps.db.execute("UPDATE sessions SET updated_at = updated_at - 61")
     await harness.feed(harness.updates.text(OWNER, "much later"))
     assert (await harness.deps.links.page(OWNER, 0)).total == 0
@@ -593,7 +593,7 @@ async def test_album_items_stay_when_no_link_is_made(make_bot):
     harness = await make_bot(max_links_per_user=1)
     await harness.create(OWNER, LinkMode.PERMANENT, text="the only one allowed")
     await harness.press(OWNER, callbacks.CREATE)
-    await harness.press(OWNER, callbacks.create_with(LinkMode.PERMANENT))
+    await harness.press(OWNER, callbacks.create_with(LinkMode.PERMANENT, False))
     harness.telegram.clear()
 
     album = [harness.updates.photo(OWNER, str(n), media_group_id="g") for n in range(3)]
@@ -608,7 +608,7 @@ async def test_forget_does_not_reset_the_daily_limit(make_bot):
     await harness.press(OWNER, callbacks.forget(int(time.time())))
 
     await harness.press(OWNER, callbacks.CREATE)
-    await harness.press(OWNER, callbacks.create_with(LinkMode.PERMANENT))
+    await harness.press(OWNER, callbacks.create_with(LinkMode.PERMANENT, False))
     await harness.feed(harness.updates.text(OWNER, "second"))
 
     assert harness.telegram.panel_texts()[-1] == texts.QUOTA["too_many_today"]
@@ -617,7 +617,7 @@ async def test_forget_does_not_reset_the_daily_limit(make_bot):
 async def test_opening_a_link_cancels_a_pending_create(bot):
     token = await bot.create(FRIEND, LinkMode.PERMANENT, text="theirs")
     await bot.press(OWNER, callbacks.CREATE)
-    await bot.press(OWNER, callbacks.create_with(LinkMode.PERMANENT))
+    await bot.press(OWNER, callbacks.create_with(LinkMode.PERMANENT, False))
     await bot.command(OWNER, f"/start {token}")
     await bot.feed(bot.updates.text(OWNER, "not a link"))
     assert (await bot.deps.links.page(OWNER, 0)).total == 0
@@ -957,3 +957,89 @@ async def test_close_clears_the_buttons_when_the_notice_is_too_old_to_delete(bot
     [edit] = bot.telegram.calls_to("editMessageReplyMarkup")
     assert int(edit["message_id"]) == 321
     assert "reply_markup" not in edit
+
+
+def sent_protection(bot: Harness, chat: int) -> list[bool]:
+    return [
+        bool(params["protect_content"])
+        for name, params in bot.telegram.calls
+        if name.startswith("send")
+        and int(params["chat_id"]) == chat
+        and "protect_content" in params
+    ]
+
+
+async def test_the_lock_is_chosen_when_creating_a_link(bot):
+    await bot.press(OWNER, callbacks.CREATE)
+    choose = bot.telegram.calls_to("editMessageText")[-1]
+    assert texts.lock_button(False) in [b["text"] for b in buttons(choose)]
+
+    await bot.press(OWNER, callbacks.create_lock(True))
+    choose = bot.telegram.calls_to("editMessageText")[-1]
+    assert choose["text"] == texts.CHOOSE_MODE
+    datas = [b["callback_data"] for b in buttons(choose)]
+    assert callbacks.create_with(LinkMode.PERMANENT, True) in datas
+    assert callbacks.create_lock(False) in datas
+
+    await bot.press(OWNER, callbacks.create_with(LinkMode.PERMANENT, True))
+    await bot.feed(bot.updates.message(OWNER, text="secret"))
+    assert bot.telegram.panel_texts()[-1].endswith(texts.protection_line(True))
+    token = (await bot.deps.links.page(OWNER, 0)).items[0].token
+
+    bot.telegram.clear()
+    await bot.command(FRIEND, f"/start {token}")
+    assert sent_protection(bot, FRIEND) == [True]
+
+
+async def test_the_lock_starts_from_the_global_setting(make_bot):
+    harness = await make_bot(protect_content=True)
+    await harness.press(OWNER, callbacks.CREATE)
+    choose = harness.telegram.calls_to("editMessageText")[-1]
+    assert texts.lock_button(True) in [b["text"] for b in buttons(choose)]
+
+    await harness.press(OWNER, callbacks.create_with(LinkMode.PERMANENT, False))
+    await harness.feed(harness.updates.message(OWNER, text="open"))
+    token = (await harness.deps.links.page(OWNER, 0)).items[0].token
+    harness.telegram.clear()
+    await harness.command(FRIEND, f"/start {token}")
+    assert sent_protection(harness, FRIEND) == [False]
+
+
+async def test_a_rejected_message_keeps_the_chosen_lock(bot):
+    await bot.press(OWNER, callbacks.CREATE)
+    await bot.press(OWNER, callbacks.create_with(LinkMode.ONCE, True))
+    await bot.feed(bot.updates.message(OWNER, text="x" * 5000))
+    await bot.feed(bot.updates.message(OWNER, text="short"))
+
+    [link] = (await bot.deps.links.page(OWNER, 0)).items
+    resolved = await bot.deps.links.resolve(link.token)
+    assert resolved is not None and resolved.protected and resolved.single_use
+
+
+async def test_the_lock_can_be_switched_from_the_link_page(bot):
+    token = await bot.create(OWNER, LinkMode.PERMANENT, text="x")
+    await bot.press(OWNER, callbacks.view(0, 0, token))
+    assert texts.protection_line(False) in bot.telegram.edited_texts()[-1]
+
+    await bot.press(OWNER, callbacks.toggle_protect(0, 0, token))
+    assert bot.telegram.calls_to("answerCallbackQuery")[-1]["text"] == texts.LOCKED
+    detail = bot.telegram.calls_to("editMessageText")[-1]
+    assert texts.protection_line(True) in detail["text"]
+    assert texts.lock_button(True) in [b["text"] for b in buttons(detail)]
+
+    bot.telegram.clear()
+    await bot.command(FRIEND, f"/start {token}")
+    await bot.press(OWNER, callbacks.toggle_protect(0, 0, token))
+    assert bot.telegram.calls_to("answerCallbackQuery")[-1]["text"] == texts.UNLOCKED
+    await bot.command(FRIEND, f"/start {token}")
+    assert sent_protection(bot, FRIEND) == [True, False]
+
+
+async def test_only_the_owner_can_switch_the_lock(bot):
+    token = await bot.create(OWNER, LinkMode.PERMANENT, text="x")
+
+    await bot.press(STRANGER, callbacks.toggle_protect(0, 0, token))
+
+    assert bot.telegram.calls_to("answerCallbackQuery")[-1]["text"] == texts.LINK_GONE
+    link = await bot.deps.links.resolve(token)
+    assert link is not None and not link.protected

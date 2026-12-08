@@ -9,6 +9,8 @@ There are two kinds of links:
 - **Permanent:** works for everyone who opens it until the owner disables it.
 - **One-time:** the first click disables it and receives the content, then the content is wiped from the database. Anyone who clicks afterwards is told the link was already used.
 
+Each link can lock saving and forwarding, so the person who opens it cannot keep or pass on the copy from inside Telegram. The owner picks this when creating the link and can change it later.
+
 Whenever someone opens a link, the owner gets a short notice with that person's name and buttons to open a chat with them, mute that link, or dismiss the notice. The chat button is missing when the person's privacy settings forbid it and they have no username. For a one-time link the notice also confirms that the link is disabled and its content wiped. If a link is opened faster than the owner can read, notices pause and a single message later says how many opens were left out.
 
 It handles text, photos, videos, audio, voice messages, animations, video notes, stickers and files, and keeps text formatting, captions, media spoilers and captions placed above the media.
@@ -59,7 +61,7 @@ The ones you are most likely to change:
 | Variable | Default | |
 |---|---|---|
 | `DELETE_AFTER` | `5` | Seconds before a copy is deleted |
-| `PROTECT_CONTENT` | `false` | Block saving and forwarding |
+| `PROTECT_CONTENT` | `false` | Whether "قفل الحفظ والتوجيه" (lock saving and forwarding) starts on for new links |
 | `DB_PATH` | `bot.db` | Database location |
 | `TIMEZONE` | server time | For example `Asia/Baghdad` |
 
@@ -123,7 +125,7 @@ How the layers fit together and how deletion and one-time links work is in the [
 
 These are limits of Telegram itself that no bot can get around:
 
-- Deleting removes the copy from the chat, but it cannot stop the recipient from saving it or taking a screenshot during those seconds. `PROTECT_CONTENT` blocks saving and forwarding inside Telegram, but not screenshots.
+- Deleting removes the copy from the chat, but it cannot stop the recipient from saving it or taking a screenshot during those seconds. The lock blocks saving and forwarding inside the official Telegram apps, but not screenshots, and modified apps ignore it.
 - If the recipient blocks the bot before the copy is due, Telegram refuses the delete and the copy stays with them.
 - If the connection to Telegram drops at the moment of sending, the copy may arrive without the bot learning its message id, and then it cannot be deleted. A long `SEND_TIMEOUT` makes this rare, and it is logged when it happens.
 - No message can be deleted after 48 hours, so the largest allowed `DELETE_AFTER` is 47 hours.

@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from linkbot.models import LinkMode
+from linkbot.models import Draft, LinkMode
 
 HOME = "home"
 HELP = "help"
@@ -8,7 +8,8 @@ DEVELOPER = "dev"
 CREATE = "create"
 CLOSE = "close"
 
-CREATE_MODE_PATTERN = r"^create:(permanent|once)$"
+CREATE_MODE_PATTERN = r"^create:(permanent|once):[01]$"
+CREATE_LOCK_PATTERN = r"^create:lock:[01]$"
 FORGET_PATTERN = r"^forget:\d+$"
 LIST_PATTERN = r"^links:\d+$"
 VIEW_PATTERN = r"^v:\d+:\d+:"
@@ -17,6 +18,7 @@ REMOVE_PATTERN = r"^d:\d+:"
 DISABLE_PATTERN = r"^disable:"
 MUTE_PATTERN = r"^mute:"
 NOTICES_PATTERN = r"^n:\d+:\d+:"
+PROTECT_PATTERN = r"^l:\d+:\d+:"
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,8 +32,12 @@ class LinkRef:
         return self.offset + self.position + 1
 
 
-def create_with(mode: LinkMode) -> str:
-    return f"create:{mode}"
+def create_with(mode: LinkMode, protected: bool) -> str:
+    return f"create:{mode}:{int(protected)}"
+
+
+def create_lock(protected: bool) -> str:
+    return f"create:lock:{int(protected)}"
 
 
 def forget(issued_at: int) -> str:
@@ -66,12 +72,22 @@ def toggle_notices(offset: int, position: int, token: str) -> str:
     return f"n:{offset}:{position}:{token}"
 
 
-def parse_create(data: str | None) -> LinkMode | None:
-    _, _, raw = (data or "").partition(":")
+def toggle_protect(offset: int, position: int, token: str) -> str:
+    return f"l:{offset}:{position}:{token}"
+
+
+def parse_create(data: str | None) -> Draft | None:
+    parts = (data or "").split(":")
+    if len(parts) != 3 or parts[2] not in ("0", "1"):
+        return None
     try:
-        return LinkMode(raw)
+        return Draft(LinkMode(parts[1]), parts[2] == "1")
     except ValueError:
         return None
+
+
+def parse_create_lock(data: str | None) -> bool:
+    return (data or "").endswith(":1")
 
 
 def parse_forget(data: str | None) -> int | None:

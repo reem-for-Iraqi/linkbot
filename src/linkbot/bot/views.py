@@ -30,5 +30,7 @@ def links_page(page: LinksPage, tz: ZoneInfo | None) -> View:
 def link_detail(link: Link, ref: LinkRef, url: str, tz: ZoneInfo | None, notices: bool) -> View:
     notified = None if link.single_use or not notices else not link.muted
     created = format_time(link.created_at, tz)
-    text = texts.link_detail(ref.number, link.content.kind, link.mode, created, url, notified)
-    return text, keyboards.link_detail(ref, url, notified)
+    text = texts.link_detail(
+        ref.number, link.content.kind, link.mode, created, url, link.protected, notified
+    )
+    return text, keyboards.link_detail(ref, url, link.protected, notified)

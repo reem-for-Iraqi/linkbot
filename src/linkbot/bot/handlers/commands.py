@@ -63,7 +63,7 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         context.bot,
         user.id,
         message.chat_id,
-        texts.help_text(settings.delete_after, settings.protect_content),
+        texts.help_text(settings.delete_after),
         keyboards.BACK,
     )
 

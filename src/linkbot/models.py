@@ -42,6 +42,12 @@ class CreateState(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class Draft:
+    mode: LinkMode
+    protected: bool
+
+
+@dataclass(frozen=True, slots=True)
 class Content:
     kind: ContentType
     file_id: str | None = None
@@ -58,6 +64,7 @@ class Link:
     created_at: float
     mode: LinkMode = LinkMode.PERMANENT
     muted: bool = False
+    protected: bool = False
 
     @property
     def single_use(self) -> bool:

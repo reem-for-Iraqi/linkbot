@@ -54,11 +54,15 @@ class LinkService:
         self._in_flight: set[str] = set()
 
     async def create(
-        self, owner_id: int, content: Content, mode: LinkMode = LinkMode.PERMANENT
+        self,
+        owner_id: int,
+        content: Content,
+        mode: LinkMode = LinkMode.PERMANENT,
+        protected: bool = False,
     ) -> str:
         for _ in range(TOKEN_ATTEMPTS):
             token = tokens.generate(self._settings.token_bytes)
-            if await self._repo.insert(token, owner_id, content, mode):
+            if await self._repo.insert(token, owner_id, content, mode, protected):
                 return token
         raise RuntimeError("could not generate a unique token")
 
@@ -84,6 +88,9 @@ class LinkService:
 
     async def set_muted(self, token: str, owner_id: int, muted: bool) -> bool:
         return tokens.is_valid(token) and await self._repo.set_muted(token, owner_id, muted)
+
+    async def set_protected(self, token: str, owner_id: int, protected: bool) -> bool:
+        return tokens.is_valid(token) and await self._repo.set_protected(token, owner_id, protected)
 
     async def claim(self, token: str) -> Claim | None:
         stamp = await self._repo.claim(token)

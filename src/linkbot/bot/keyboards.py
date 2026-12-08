@@ -25,15 +25,20 @@ HOME = InlineKeyboardMarkup(
     ]
 )
 
-CHOOSE_MODE = InlineKeyboardMarkup(
-    [
+
+def choose_mode(protected: bool) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
         [
-            _button(texts.BUTTON_PERMANENT, callbacks.create_with(LinkMode.PERMANENT)),
-            _button(texts.BUTTON_ONCE, callbacks.create_with(LinkMode.ONCE)),
-        ],
-        [BACK_BUTTON],
-    ]
-)
+            [
+                _button(
+                    texts.BUTTON_PERMANENT, callbacks.create_with(LinkMode.PERMANENT, protected)
+                ),
+                _button(texts.BUTTON_ONCE, callbacks.create_with(LinkMode.ONCE, protected)),
+            ],
+            [_button(texts.lock_button(protected), callbacks.create_lock(not protected))],
+            [BACK_BUTTON],
+        ]
+    )
 
 
 def confirm_forget(issued_at: int) -> InlineKeyboardMarkup:
@@ -108,13 +113,21 @@ def links_page(page: LinksPage) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(rows)
 
 
-def link_detail(ref: callbacks.LinkRef, url: str, notified: bool | None) -> InlineKeyboardMarkup:
+def link_detail(
+    ref: callbacks.LinkRef, url: str, protected: bool, notified: bool | None
+) -> InlineKeyboardMarkup:
     rows = [
         [
             _button(texts.BUTTON_PREVIEW, callbacks.preview(ref.offset, ref.position, ref.token)),
             _button(texts.BUTTON_DISABLE, callbacks.remove(ref.offset, ref.token)),
         ],
         [copy_button(url)],
+        [
+            _button(
+                texts.lock_button(protected),
+                callbacks.toggle_protect(ref.offset, ref.position, ref.token),
+            )
+        ],
     ]
     if notified is not None:
         label = texts.BUTTON_MUTE if notified else texts.BUTTON_UNMUTE

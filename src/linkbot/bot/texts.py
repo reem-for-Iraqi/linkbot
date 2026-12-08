@@ -1,4 +1,4 @@
-from linkbot.models import ContentTooLong, ContentType, LinkMode
+from linkbot.models import ContentTooLong, ContentType, Draft, LinkMode
 from linkbot.services.links import DisableResult, QuotaProblem
 
 COMMANDS = (
@@ -75,7 +75,9 @@ CHOOSE_MODE = (
     "اختر نوع الرابط.\n\n"
     "الرابط الدائم يعمل لكل من يفتحه حتى تعطّله.\n\n"
     "الرابط لمرة واحدة يعمل لأول ضغطة فقط، ثم يتعطل ويُمسح محتواه من البوت. "
-    "هذا يشملك أنت أيضًا، فإن أردت رؤية المحتوى استخدم «معاينة» من «روابطي»."
+    "هذا يشملك أنت أيضًا، فإن أردت رؤية المحتوى استخدم «معاينة» من «روابطي».\n\n"
+    "«قفل الحفظ والتوجيه» يمنع من يفتح الرابط من حفظ المحتوى أو إعادة توجيهه داخل "
+    "تيليجرام، ويمكنك تغييره لاحقًا من «روابطي»."
 )
 
 _KINDS = (
@@ -130,6 +132,8 @@ ONCE_UNSURE = (
 )
 MUTED = "لن تصلك إشعارات هذا الرابط"
 UNMUTED = "ستصلك إشعارات هذا الرابط"
+LOCKED = "لن يستطيع أحد حفظ محتوى هذا الرابط أو توجيهه"
+UNLOCKED = "أصبح حفظ محتوى هذا الرابط وتوجيهه مسموحًا"
 
 _FIELD_NAMES = {"caption": "التعليق"}
 
@@ -178,17 +182,12 @@ def welcome(delete_after: float) -> str:
     )
 
 
-def help_text(delete_after: float, protected: bool) -> str:
-    if protected:
-        saving = (
-            "النسخة محمية، فلا يمكن حفظها أو إعادة توجيهها من داخل تيليجرام، لكن هذا لا "
-            "يمنع تصويرها. الحذف يزيلها من المحادثة فقط، ولا يستردّ ما صُوّر."
-        )
-    else:
-        saving = (
-            "النسخة قابلة للحفظ وإعادة الإرسال قبل أن تُحذف، فمن أراد الاحتفاظ بها استطاع "
-            "ذلك. الحذف يزيلها من المحادثة فقط، ولا يستردّ ما حُفظ أو صُوّر."
-        )
+def help_text(delete_after: float) -> str:
+    saving = (
+        "«قفل الحفظ والتوجيه» يمنع حفظ النسخة أو إعادة توجيهها من داخل تيليجرام، "
+        "وتختاره لكل رابط عند إنشائه أو من «روابطي». القفل لا يمنع تصوير الشاشة، "
+        "والحذف يزيل النسخة من المحادثة فقط، ولا يستردّ ما حُفظ أو صُوّر."
+    )
     return "\n\n".join(
         (
             "اضغط «إنشاء رابط» واختر نوعه، ثم أرسل رسالة واحدة تحمل المحتوى.",
@@ -212,14 +211,23 @@ def too_long(error: ContentTooLong) -> str:
     )
 
 
-def link_created(url: str, mode: LinkMode, from_album: bool) -> str:
-    if mode == LinkMode.ONCE:
+def lock_button(protected: bool) -> str:
+    return f"قفل الحفظ والتوجيه: {'مفعّل' if protected else 'معطّل'}"
+
+
+def protection_line(protected: bool) -> str:
+    return f"الحفظ والتوجيه: {'مقفول' if protected else 'مسموح'}"
+
+
+def link_created(url: str, draft: Draft, from_album: bool) -> str:
+    if draft.mode == LinkMode.ONCE:
         text = (
             f"تم إنشاء رابط لمرة واحدة:\n\n<code>{url}</code>\n\n"
             "لا تفتحه بنفسك، أول ضغطة عليه تستهلكه."
         )
     else:
         text = f"تم إنشاء الرابط:\n\n<code>{url}</code>"
+    text += f"\n\n{protection_line(draft.protected)}"
     if from_album:
         text += "\n\nهذه مجموعة وسائط، وقد أنشأت رابطًا للعنصر الأول فقط."
     return text
@@ -254,6 +262,7 @@ def link_detail(
     mode: LinkMode,
     created: str,
     url: str,
+    protected: bool,
     notified: bool | None,
 ) -> str:
     lines = [
@@ -262,6 +271,7 @@ def link_detail(
         f"النوع: {type_label(kind)}",
         f"الصلاحية: {mode_label(mode)}",
         f"التاريخ: {created}",
+        protection_line(protected),
     ]
     if notified is not None:
         lines.append(f"الإشعارات: {'مفعّلة' if notified else 'مكتومة'}")
