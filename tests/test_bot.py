@@ -1371,3 +1371,32 @@ async def test_a_throttled_preview_says_to_wait(make_bot):
 
 def test_help_mentions_open_notices():
     assert "يصلك إشعار باسمه" in texts.help_text(5)
+
+
+async def test_a_forwarded_post_keeps_its_links(bot):
+    token = await bot.create(
+        OWNER,
+        LinkMode.PERMANENT,
+        text="news https://example.com 🙂",
+        entities=[
+            {"type": "text_link", "offset": 0, "length": 4, "url": "https://example.com/n"},
+            {"type": "custom_emoji", "offset": 25, "length": 2, "custom_emoji_id": "5368"},
+        ],
+        link_preview_options={"prefer_small_media": True, "show_above_text": True},
+        reply_markup={
+            "inline_keyboard": [
+                [{"text": "read", "url": "https://example.com"}],
+                [{"text": "like", "callback_data": "like:1"}],
+            ]
+        },
+    )
+    bot.telegram.clear()
+
+    await bot.command(FRIEND, f"/start {token}")
+
+    [sent] = [
+        p for n, p in bot.telegram.calls if n == "sendMessage" and int(p["chat_id"]) == FRIEND
+    ]
+    assert [e["type"] for e in sent["entities"]] == ["text_link", "custom_emoji"]
+    assert sent["link_preview_options"] == {"prefer_small_media": True, "show_above_text": True}
+    assert buttons(sent) == [{"text": "read", "url": "https://example.com"}]

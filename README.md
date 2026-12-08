@@ -15,13 +15,16 @@ After sending the content, the owner can send a short name to tell the link apar
 
 Whenever someone opens a link, the owner gets a short notice with that person's name and buttons to open a chat with them, mute that link, or dismiss the notice. The chat button is missing when the person's privacy settings forbid it and they have no username. For a one-time link the notice also confirms that the link is disabled and its content wiped. If a link is opened faster than the owner can read, notices pause and a single message later says how many opens were left out.
 
-It handles text, photos, videos, audio, voice messages, animations, video notes, stickers and files, and keeps text formatting, captions, media spoilers and captions placed above the media.
+It handles text, photos, videos, audio, voice messages, animations, video notes, stickers and files. Along with the content it keeps:
 
-What does not carry over:
+- text formatting and links, including links hidden behind words;
+- link preview settings, such as a hidden, small or large preview, or one shown above the text;
+- link buttons under a forwarded channel post; other kinds of button only work in their own channel and are dropped;
+- captions, media spoilers and captions placed above the media;
+- video covers and start timestamps;
+- Premium custom emoji, as long as the bot's owner has Telegram Premium. Otherwise Telegram turns them into regular emoji.
 
-- Premium custom emoji show up as regular emoji, because a bot can only send them if it has a username bought on Fragment.
-- An album becomes a link to a single item.
-- Video covers and start timestamps, and link preview settings inside text.
+An album still becomes a link to a single item.
 
 Disabling any link wipes its content from the database right away, and so does using up a one-time link. `/forget` wipes all of a user's links. The wipe is real at the file level, not just hidden: the bot overwrites deleted data with zeros and truncates the WAL file after every wipe.
 
