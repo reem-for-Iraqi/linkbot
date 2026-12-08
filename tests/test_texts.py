@@ -1,7 +1,7 @@
 import pytest
 
 from linkbot.bot import texts
-from linkbot.models import ContentTooLong, ContentType, LinkMode
+from linkbot.models import ContentTooLong, ContentType, Draft, LinkMode
 
 
 @pytest.mark.parametrize(
@@ -29,19 +29,24 @@ def test_welcome_uses_configured_delay():
 
 
 def test_help_follows_protection_setting():
-    assert "محمية" in texts.help_text(5, protected=True)
-    assert "قابلة للحفظ" in texts.help_text(5, protected=False)
+    assert "«قفل الحفظ والتوجيه»" in texts.help_text(5)
 
 
 def test_once_link_announcement_warns_the_owner():
-    text = texts.link_created("https://t.me/b?start=x", LinkMode.ONCE, from_album=False)
+    text = texts.link_created(
+        "https://t.me/b?start=x", Draft(LinkMode.ONCE, True), from_album=False
+    )
     assert "لمرة واحدة" in text
     assert "لا تفتحه بنفسك" in text
+    assert text.endswith("الحفظ والتوجيه: مقفول")
 
 
 def test_album_note():
-    text = texts.link_created("https://t.me/b?start=x", LinkMode.PERMANENT, from_album=True)
+    text = texts.link_created(
+        "https://t.me/b?start=x", Draft(LinkMode.PERMANENT, False), from_album=True
+    )
     assert "مجموعة وسائط" in text
+    assert "الحفظ والتوجيه: مسموح" in text
 
 
 def test_too_long_names_the_field():

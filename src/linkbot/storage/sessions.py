@@ -2,19 +2,23 @@ import sqlite3
 import time
 from typing import Any
 
-from linkbot.models import CreateState, LinkMode
+from linkbot.models import CreateState, Draft, LinkMode
 from linkbot.storage.database import Database
 
 
 class SessionRepository:
-    def __init__(self, db: Database, awaiting_timeout: float) -> None:
+    def __init__(
+        self, db: Database, awaiting_timeout: float, protect_by_default: bool = False
+    ) -> None:
         self._db = db
         self._awaiting_timeout = awaiting_timeout
+        self._protect_by_default = protect_by_default
 
     async def start_awaiting(
         self,
         user_id: int,
         mode: LinkMode = LinkMode.PERMANENT,
+        protected: bool = False,
         rejected_group: str | None = None,
     ) -> None:
         await self._db.transact(
@@ -23,6 +27,7 @@ class SessionRepository:
                 user_id,
                 awaiting=1,
                 create_mode=str(mode),
+                create_protected=int(protected),
                 last_group=rejected_group,
                 group_accepted=0,
             )
@@ -45,9 +50,11 @@ class SessionRepository:
             return None
         return row["panel_chat_id"], row["panel_message_id"]
 
-    async def begin_create(self, user_id: int, group: str | None) -> tuple[CreateState, LinkMode]:
-        timeout = self._awaiting_timeout
-        return await self._db.transact(lambda tx: _begin_create(tx, user_id, group, timeout))
+    async def begin_create(self, user_id: int, group: str | None) -> tuple[CreateState, Draft]:
+        timeout, protect = self._awaiting_timeout, self._protect_by_default
+        return await self._db.transact(
+            lambda tx: _begin_create(tx, user_id, group, timeout, protect)
+        )
 
     async def delete(self, user_id: int) -> None:
         await self._db.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
@@ -61,18 +68,24 @@ class SessionRepository:
 
 
 def _begin_create(
-    tx: sqlite3.Connection, user_id: int, group: str | None, awaiting_timeout: float
-) -> tuple[CreateState, LinkMode]:
+    tx: sqlite3.Connection,
+    user_id: int,
+    group: str | None,
+    awaiting_timeout: float,
+    protect_by_default: bool,
+) -> tuple[CreateState, Draft]:
     row = tx.execute(
-        "SELECT awaiting, last_group, create_mode, group_accepted, updated_at "
+        "SELECT awaiting, last_group, create_mode, create_protected, group_accepted, updated_at "
         "FROM sessions WHERE user_id = ?",
         (user_id,),
     ).fetchone()
     mode = LinkMode.ONCE if row and row["create_mode"] == LinkMode.ONCE else LinkMode.PERMANENT
+    stored = row["create_protected"] if row else None
+    draft = Draft(mode, protect_by_default if stored is None else bool(stored))
 
     if row and group and group == row["last_group"]:
         state = CreateState.DUPLICATE if row["group_accepted"] else CreateState.IGNORED
-        return state, mode
+        return state, draft
 
     fresh = row is not None and time.time() - row["updated_at"] <= awaiting_timeout
     if not (row and row["awaiting"] and fresh):
@@ -80,10 +93,10 @@ def _begin_create(
             _upsert(tx, user_id, awaiting=0)
         if group:
             _upsert(tx, user_id, last_group=group, group_accepted=0)
-        return CreateState.IDLE, mode
+        return CreateState.IDLE, draft
 
     _upsert(tx, user_id, awaiting=0, last_group=group, group_accepted=1)
-    return CreateState.READY, mode
+    return CreateState.READY, draft
 
 
 def _upsert(tx: sqlite3.Connection, user_id: int, **values: Any) -> None:

@@ -92,6 +92,12 @@ A click by the owner burns the link like anyone else's. The "معاينة" (prev
 
 When the owner disables any link, permanent or one-time, its content is wiped in the same statement that disables it. Someone who opens a one-time link that its owner disabled before it was used sees "not available", not "already used".
 
+## Locking saving and forwarding
+
+Telegram takes `protect_content` with every message a bot sends, so the lock is stored per link in the `protected` column and passed to each send, previews included. The creation screen has a switch that starts at `PROTECT_CONTENT`; its state travels in the buttons' callback data, so flipping it stores nothing. Picking a link type saves the choice in the session with the type, and the link is created with it. The link page in "روابطي" flips it later, and the change applies to the next copy sent; copies already delivered keep what they were sent with.
+
+Links and sessions from before the column existed hold `NULL`, and the repositories read that as `PROTECT_CONTENT`, so upgrading does not unlock links that were protected by the global setting.
+
 ## Open notices
 
 `bot/notices.py` tells the owner each time one of their links is opened. `DeliveryService.open_link` takes an `on_opened` callback and calls it only when a copy was delivered, or when a one-time link was used up by a send that may or may not have arrived. Refused, throttled or failed opens send nothing. The service decides when; the bot layer decides what the notice looks like, which keeps Telegram wording out of the services.

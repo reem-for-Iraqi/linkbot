@@ -52,8 +52,8 @@ def build_application(settings: Settings, request: BaseRequest | None = None) ->
 
 
 def build_deps(settings: Settings, db: Database) -> Deps:
-    sessions = SessionRepository(db, settings.awaiting_timeout)
-    links = LinkService(LinkRepository(db), settings)
+    sessions = SessionRepository(db, settings.awaiting_timeout, settings.protect_content)
+    links = LinkService(LinkRepository(db, settings.protect_content), settings)
     deletion = DeletionService(PendingRepository(db), settings)
     throttle = Throttle(settings.delivery_limit, settings.delivery_window)
     delivery = DeliveryService(links, ContentSender(settings), deletion, throttle)

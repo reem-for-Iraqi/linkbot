@@ -12,18 +12,25 @@ log = logging.getLogger(__name__)
 
 
 class LinkRepository:
-    def __init__(self, db: Database) -> None:
+    def __init__(self, db: Database, protect_by_default: bool = False) -> None:
         self._db = db
+        self._protect_by_default = protect_by_default
 
     async def insert(
-        self, token: str, owner_id: int, content: Content, mode: LinkMode = LinkMode.PERMANENT
+        self,
+        token: str,
+        owner_id: int,
+        content: Content,
+        mode: LinkMode = LinkMode.PERMANENT,
+        protected: bool = False,
     ) -> bool:
         now = time.time()
 
         def work(tx: sqlite3.Connection) -> None:
             tx.execute(
                 "INSERT INTO links (token, owner_id, content_type, file_id, text, entities, meta, "
-                "mode, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
+                "mode, protected, is_active, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
                 (
                     token,
                     owner_id,
@@ -33,6 +40,7 @@ class LinkRepository:
                     _dump(content.entities),
                     _dump(content.meta),
                     str(mode),
+                    int(protected),
                     now,
                 ),
             )
@@ -50,7 +58,7 @@ class LinkRepository:
         row = await self._db.fetch_one(
             "SELECT * FROM links WHERE token = ? AND is_active = 1", (token,)
         )
-        return _to_link(row) if row else None
+        return _to_link(row, self._protect_by_default) if row else None
 
     async def disable(self, token: str, owner_id: int) -> bool:
         now = time.time()
@@ -78,6 +86,13 @@ class LinkRepository:
         changed = await self._db.execute(
             "UPDATE links SET muted = ? WHERE token = ? AND owner_id = ? AND is_active = 1",
             (int(muted), token, owner_id),
+        )
+        return changed > 0
+
+    async def set_protected(self, token: str, owner_id: int, protected: bool) -> bool:
+        changed = await self._db.execute(
+            "UPDATE links SET protected = ? WHERE token = ? AND owner_id = ? AND is_active = 1",
+            (int(protected), token, owner_id),
         )
         return changed > 0
 
@@ -188,7 +203,7 @@ def _load(raw: str | None, expected: type) -> Any:
     return value if isinstance(value, expected) else None
 
 
-def _to_link(row: sqlite3.Row) -> Link:
+def _to_link(row: sqlite3.Row, protect_by_default: bool) -> Link:
     content = Content(
         kind=ContentType(row["content_type"]),
         file_id=row["file_id"],
@@ -203,4 +218,5 @@ def _to_link(row: sqlite3.Row) -> Link:
         created_at=row["created_at"],
         mode=LinkMode(row["mode"]),
         muted=bool(row["muted"]),
+        protected=protect_by_default if row["protected"] is None else bool(row["protected"]),
     )

@@ -133,7 +133,7 @@ class DeliveryService:
     async def _send(self, bot: Bot, chat_id: int, link: Link) -> tuple[_Send, int | None]:
         label = tokens.redact(link.token)
         try:
-            sent = await self._sender.send(bot, chat_id, link.content)
+            sent = await self._sender.send(bot, chat_id, link.content, link.protected)
         except Forbidden:
             log.info("delivery to %s blocked by the recipient", chat_id)
             return _Send.BLOCKED, None

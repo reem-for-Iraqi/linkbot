@@ -97,9 +97,9 @@ async def test_saving_is_allowed_by_default(sender):
     assert bot.calls[0]["entities"][0].type == MessageEntity.BOLD
 
 
-async def test_protection_can_be_turned_on(settings):
+async def test_protection_can_be_turned_on(sender):
     bot = FakeBot()
-    await ContentSender(replace(settings, protect_content=True)).send(bot, 1, TEXT_WITH_BOLD)
+    await sender.send(bot, 1, TEXT_WITH_BOLD, protected=True)
     assert bot.calls[0]["protect_content"] is True
 
 

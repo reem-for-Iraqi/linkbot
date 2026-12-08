@@ -1,5 +1,5 @@
 from linkbot.bot import callbacks
-from linkbot.models import LinkMode
+from linkbot.models import Draft, LinkMode
 from linkbot.services import tokens
 
 
@@ -16,7 +16,15 @@ def test_other_actions_round_trip():
     assert callbacks.parse_remove(callbacks.remove(8, token)) == (8, token)
     assert callbacks.parse_disable(callbacks.disable(token)) == token
     assert callbacks.parse_list(callbacks.links_list(24)) == 24
-    assert callbacks.parse_create(callbacks.create_with(LinkMode.ONCE)) is LinkMode.ONCE
+    once = callbacks.create_with(LinkMode.ONCE, True)
+    assert callbacks.parse_create(once) == Draft(LinkMode.ONCE, True)
+    permanent = callbacks.create_with(LinkMode.PERMANENT, False)
+    assert callbacks.parse_create(permanent) == Draft(LinkMode.PERMANENT, False)
+    assert callbacks.parse_create_lock(callbacks.create_lock(True)) is True
+    assert callbacks.parse_create_lock(callbacks.create_lock(False)) is False
+    assert callbacks.parse_ref(callbacks.toggle_protect(8, 2, token)) == callbacks.LinkRef(
+        8, 2, token
+    )
 
 
 def test_longest_callback_fits_telegram_limit():
@@ -30,3 +38,6 @@ def test_garbage_is_rejected():
     assert callbacks.parse_remove("d:1") is None
     assert callbacks.parse_list("links:abc") == 0
     assert callbacks.parse_create("create:forever") is None
+    assert callbacks.parse_create("create:once") is None
+    assert callbacks.parse_create("create:once:2") is None
+    assert callbacks.parse_create("create:forever:1") is None

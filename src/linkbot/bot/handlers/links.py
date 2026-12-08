@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Awaitable, Callable
 
 from telegram import CallbackQuery, Message, Update
 from telegram.constants import ParseMode
@@ -10,6 +11,7 @@ from linkbot.bot.callbacks import LinkRef
 from linkbot.bot.deps import Deps, get_deps
 from linkbot.bot.panel import answer
 from linkbot.bot.updates import query_from
+from linkbot.models import Link
 from linkbot.services import tokens
 from linkbot.services.links import DisableResult
 
@@ -103,6 +105,26 @@ async def on_mute(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def on_toggle_notices(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    async def flip(deps: Deps, link: Link) -> str:
+        await deps.links.set_muted(link.token, link.owner_id, not link.muted)
+        return texts.UNMUTED if link.muted else texts.MUTED
+
+    await _toggle(update, context, flip)
+
+
+async def on_toggle_protect(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    async def flip(deps: Deps, link: Link) -> str:
+        await deps.links.set_protected(link.token, link.owner_id, not link.protected)
+        return texts.UNLOCKED if link.protected else texts.LOCKED
+
+    await _toggle(update, context, flip)
+
+
+async def _toggle(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    flip: Callable[[Deps, Link], Awaitable[str]],
+) -> None:
     query, user = query_from(update)
     deps = get_deps(context)
 
@@ -116,8 +138,7 @@ async def on_toggle_notices(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         await _show_list(deps, query, user.id, ref.offset)
         return
 
-    await deps.links.set_muted(link.token, user.id, not link.muted)
-    await answer(query, texts.UNMUTED if link.muted else texts.MUTED)
+    await answer(query, await flip(deps, link))
     view = await _detail(deps, context, user.id, ref)
     if view is not None:
         await deps.panel.edit(query, user.id, *view, parse_mode=ParseMode.HTML)

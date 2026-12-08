@@ -8,7 +8,7 @@ from linkbot.bot import keyboards, texts
 from linkbot.bot.deps import Deps, get_deps
 from linkbot.bot.panel import discard
 from linkbot.bot.updates import message_from
-from linkbot.models import ContentTooLong, CreateState, LinkMode, UnsupportedContent
+from linkbot.models import ContentTooLong, CreateState, Draft, UnsupportedContent
 from linkbot.services import content as content_service
 from linkbot.services import tokens
 
@@ -21,7 +21,7 @@ async def on_content(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     group = message.media_group_id
     album = f"{user.id}:{group}" if group else None
 
-    state, mode = await deps.sessions.begin_create(user.id, group)
+    state, draft = await deps.sessions.begin_create(user.id, group)
     if state is CreateState.DUPLICATE:
         if album and await deps.albums.linked(album):
             await discard(message)
@@ -40,7 +40,7 @@ async def on_content(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
 
     linked = False
     try:
-        linked = await _create(deps, context, message, user.id, mode)
+        linked = await _create(deps, context, message, user.id, draft)
     finally:
         if album:
             deps.albums.settle(album, linked)
@@ -51,17 +51,17 @@ async def _create(
     context: ContextTypes.DEFAULT_TYPE,
     message: Message,
     user_id: int,
-    mode: LinkMode,
+    draft: Draft,
 ) -> bool:
     chat_id = message.chat_id
     group = message.media_group_id
     try:
         content = content_service.extract(message)
     except ContentTooLong as exc:
-        await _ask_again(deps, context, user_id, chat_id, mode, group, texts.too_long(exc))
+        await _ask_again(deps, context, user_id, chat_id, draft, group, texts.too_long(exc))
         return False
     except UnsupportedContent:
-        await _ask_again(deps, context, user_id, chat_id, mode, group, texts.UNSUPPORTED)
+        await _ask_again(deps, context, user_id, chat_id, draft, group, texts.UNSUPPORTED)
         return False
 
     problem = await deps.links.quota_problem(user_id)
@@ -70,10 +70,10 @@ async def _create(
         return False
 
     try:
-        token = await deps.links.create(user_id, content, mode)
+        token = await deps.links.create(user_id, content, draft.mode, draft.protected)
     except Exception:
         log.exception("could not create a link for %s", user_id)
-        await _ask_again(deps, context, user_id, chat_id, mode, group, texts.FAILED)
+        await _ask_again(deps, context, user_id, chat_id, draft, group, texts.FAILED)
         return False
 
     await discard(message)
@@ -82,7 +82,7 @@ async def _create(
         context.bot,
         user_id,
         chat_id,
-        texts.link_created(url, mode, from_album=bool(group)),
+        texts.link_created(url, draft, from_album=bool(group)),
         keyboards.created_link(url, token),
         parse_mode=ParseMode.HTML,
     )
@@ -94,11 +94,11 @@ async def _ask_again(
     context: ContextTypes.DEFAULT_TYPE,
     user_id: int,
     chat_id: int,
-    mode: LinkMode,
+    draft: Draft,
     group: str | None,
     reason: str,
 ) -> None:
-    await deps.sessions.start_awaiting(user_id, mode, rejected_group=group)
+    await deps.sessions.start_awaiting(user_id, draft.mode, draft.protected, rejected_group=group)
     await deps.panel.show(
         context.bot, user_id, chat_id, f"{reason}\n\n{texts.SEND_AGAIN}", keyboards.BACK
     )

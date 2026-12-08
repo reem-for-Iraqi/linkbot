@@ -1,4 +1,4 @@
-from linkbot.models import CreateState, LinkMode
+from linkbot.models import CreateState, Draft, LinkMode
 from linkbot.storage import SessionRepository
 
 
@@ -32,7 +32,10 @@ async def test_album_sent_while_idle_is_left_alone(session_repo):
 async def test_rest_of_a_rejected_album_is_ignored(session_repo):
     await session_repo.start_awaiting(1, LinkMode.ONCE, rejected_group="album")
     assert await state(session_repo, 1, "album") is CreateState.IGNORED
-    assert await session_repo.begin_create(1, None) == (CreateState.READY, LinkMode.ONCE)
+    assert await session_repo.begin_create(1, None) == (
+        CreateState.READY,
+        Draft(LinkMode.ONCE, False),
+    )
 
 
 async def test_awaiting_expires(db):
@@ -80,9 +83,15 @@ async def test_purge_keeps_users_mid_create(session_repo):
 
 async def test_chosen_mode_is_remembered(session_repo):
     await session_repo.start_awaiting(1, LinkMode.ONCE)
-    assert await session_repo.begin_create(1, None) == (CreateState.READY, LinkMode.ONCE)
+    assert await session_repo.begin_create(1, None) == (
+        CreateState.READY,
+        Draft(LinkMode.ONCE, False),
+    )
 
 
 async def test_mode_defaults_to_permanent(session_repo):
     await session_repo.start_awaiting(1)
-    assert await session_repo.begin_create(1, None) == (CreateState.READY, LinkMode.PERMANENT)
+    assert await session_repo.begin_create(1, None) == (
+        CreateState.READY,
+        Draft(LinkMode.PERMANENT, False),
+    )

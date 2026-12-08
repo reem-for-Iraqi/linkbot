@@ -1,7 +1,7 @@
 import sqlite3
 from collections.abc import Callable
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 INDEXES = (
     "CREATE INDEX IF NOT EXISTS idx_links_owner_created "
@@ -117,12 +117,18 @@ def _to_v9(conn: sqlite3.Connection) -> None:
     _add_column(conn, "links", "muted", "INTEGER NOT NULL DEFAULT 0")
 
 
+def _to_v10(conn: sqlite3.Connection) -> None:
+    _add_column(conn, "links", "protected", "INTEGER")
+    _add_column(conn, "sessions", "create_protected", "INTEGER")
+
+
 STEPS: tuple[tuple[int, Callable[[sqlite3.Connection], None]], ...] = (
     (5, _to_v5),
     (6, _to_v6),
     (7, _to_v7),
     (8, _to_v8),
     (9, _to_v9),
+    (10, _to_v10),
 )
 
 
