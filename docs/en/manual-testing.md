@@ -16,6 +16,7 @@ The quoted texts below are what the bot shows, in Arabic, with a translation in 
 ## Interface
 
 - [ ] `/start` shows the main screen with four buttons, and the `/start` message itself disappears.
+- [ ] Button colours: "إنشاء رابط" (create link) and "إنشاء" (create) are green; "روابطي" (my links), "نسخ الرابط" (copy link) and "فتح المحادثة" (open chat) are blue; "تعطيل" (disable), "نعم، عطّله" (yes, disable it) and the `/forget` confirmation are red; everything else keeps the app's usual colour. Older Telegram apps show them all in the usual colour.
 - [ ] "المساعدة" (help) then "رجوع" (back) edit the same message instead of sending a new one.
 - [ ] "المطوّر" (developer) shows the links, and they open when tapped.
 - [ ] `/start` twice: the old message is deleted and only one remains.
